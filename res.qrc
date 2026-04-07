@@ -1,12 +1,12 @@
 <RCC>
-    <qresource prefix="/icon">
-        <file>res/filemanager.png</file>
-        <file>res/update.png</file>
-        <file>res/add-folder.png</file>
-        <file>res/copy-folder.png</file>
-        <file>res/data-transfer.png</file>
-        <file>res/remove.png</file>
-        <file>res/rename-folder.png</file>
-        <file>res/delete.png</file>
+    <qresource prefix="/">
+        <file>icons/filemanager.png</file>
+        <file>icons/folder.png</file>
+        <file>icons/file.png</file>
+        <file>icons/copy.png</file>
+        <file>icons/cut.png</file>
+        <file>icons/paste.png</file>
+        <file>icons/delete.png</file>
+        <file>icons/refresh.png</file>
     </qresource>
 </RCC>

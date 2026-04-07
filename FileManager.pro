@@ -1,4 +1,3 @@
-
 QT       += core gui
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
@@ -8,28 +7,37 @@ TEMPLATE = app
 
 DEFINES += QT_DEPRECATED_WARNINGS
 
-
 CONFIG += c++11
 
+# Исходные файлы
 SOURCES += \
-        main.cpp \
-        mainwindow.cpp \
-        threadpoolmanager.cpp
+    main.cpp \
+    mainwindow.cpp \
+    filetreeview.cpp \
+    fileutils.cpp \
+    fileoperations.cpp \
+    operationprogressdialog.cpp \
+    filepropertydialog.cpp \
+    conflictdialog.cpp
 
+# Заголовочные файлы
 HEADERS += \
-        copythread.hpp \
-        deletedirectorythread.hpp \
-        mainwindow.h \
-        movedirthread.hpp \
-        threadpoolmanager.h
+    mainwindow.h \
+    filetreeview.h \
+    fileutils.h \
+    fileoperations.h \
+    operationprogressdialog.h \
+    filepropertydialog.h \
+    conflictdialog.h
 
+# UI файлы
 FORMS += \
-        mainwindow.ui
+    mainwindow.ui
+
+# Настройки компилятора
+QMAKE_CXXFLAGS += -Wall
+
+# Иконки и ресурсы
+RESOURCES += res.qrc
 
 
-qnx: target.path = /tmp/$${TARGET}/bin
-else: unix:!android: target.path = /opt/$${TARGET}/bin
-!isEmpty(target.path): INSTALLS += target
-
-RESOURCES += \
-    res.qrc
