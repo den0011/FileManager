@@ -33,8 +33,10 @@ signals:
     void propertiesRequested();
     void newFolderRequested();
     void openRequested();
+    void viewRequested();       // F3 - быстрый просмотр
     void navigateToDirectory(const QString &path);
     void goUpRequested();
+    void focused();
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -45,9 +47,11 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
+    void focusInEvent(QFocusEvent *event) override;
 
 private:
     void showContextMenu(const QPoint &pos);
+    QString filePathFromIndex(const QModelIndex &index) const;
 };
 
 #endif // FILETREEVIEW_H

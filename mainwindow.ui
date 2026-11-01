@@ -186,332 +186,8 @@
       <property name="orientation">
        <enum>Qt::Horizontal</enum>
       </property>
-      <widget class="QWidget" name="leftPanel" native="true">
-       <layout class="QVBoxLayout" name="verticalLayout_2">
-        <property name="spacing">
-         <number>1</number>
-        </property>
-        <property name="leftMargin">
-         <number>0</number>
-        </property>
-        <property name="topMargin">
-         <number>0</number>
-        </property>
-        <property name="rightMargin">
-         <number>0</number>
-        </property>
-        <property name="bottomMargin">
-         <number>0</number>
-        </property>
-        <item>
-         <widget class="QComboBox" name="leftDriveCombo">
-          <property name="maximumSize">
-           <size>
-            <width>16777215</width>
-            <height>24</height>
-           </size>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <layout class="QHBoxLayout" name="leftNavLayout">
-          <property name="spacing">
-           <number>1</number>
-          </property>
-          <item>
-           <widget class="QPushButton" name="btnLeftBack">
-            <property name="text">
-             <string></string>
-            </property>
-            <property name="toolTip">
-             <string>Назад (Alt+Left)</string>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="btnLeftForward">
-            <property name="text">
-             <string></string>
-            </property>
-            <property name="toolTip">
-             <string>Вперед (Alt+Right)</string>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="btnLeftUp">
-            <property name="text">
-             <string></string>
-            </property>
-            <property name="toolTip">
-             <string>Вверх (Backspace)</string>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLineEdit" name="leftPathEdit">
-            <property name="placeholderText">
-             <string>Путь...</string>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>16777215</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </item>
-        <item>
-         <widget class="FileTreeView" name="leftTreeView">
-          <property name="sizePolicy">
-           <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-            <horstretch>0</horstretch>
-            <verstretch>1</verstretch>
-           </sizepolicy>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="leftDriveInfo">
-          <property name="text">
-           <string>Информация о диске</string>
-          </property>
-          <property name="wordWrap">
-           <bool>true</bool>
-          </property>
-          <property name="maximumSize">
-           <size>
-            <width>16777215</width>
-            <height>18</height>
-           </size>
-          </property>
-          <property name="styleSheet">
-           <string>font-size: 8pt; color: #555;</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="leftStatusLabel">
-          <property name="text">
-           <string>Нет выбора</string>
-          </property>
-          <property name="wordWrap">
-           <bool>true</bool>
-          </property>
-          <property name="maximumSize">
-           <size>
-            <width>16777215</width>
-            <height>18</height>
-           </size>
-          </property>
-          <property name="styleSheet">
-           <string>font-size: 8pt;</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-      <widget class="QWidget" name="rightPanel" native="true">
-       <layout class="QVBoxLayout" name="verticalLayout_3">
-        <property name="spacing">
-         <number>1</number>
-        </property>
-        <property name="leftMargin">
-         <number>0</number>
-        </property>
-        <property name="topMargin">
-         <number>0</number>
-        </property>
-        <property name="rightMargin">
-         <number>0</number>
-        </property>
-        <property name="bottomMargin">
-         <number>0</number>
-        </property>
-        <item>
-         <widget class="QComboBox" name="rightDriveCombo">
-          <property name="maximumSize">
-           <size>
-            <width>16777215</width>
-            <height>24</height>
-           </size>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <layout class="QHBoxLayout" name="rightNavLayout">
-          <property name="spacing">
-           <number>1</number>
-          </property>
-          <item>
-           <widget class="QPushButton" name="btnRightBack">
-            <property name="text">
-             <string></string>
-            </property>
-            <property name="toolTip">
-             <string>Назад (Alt+Left)</string>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="btnRightForward">
-            <property name="text">
-             <string></string>
-            </property>
-            <property name="toolTip">
-             <string>Вперед (Alt+Right)</string>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QPushButton" name="btnRightUp">
-            <property name="text">
-             <string></string>
-            </property>
-            <property name="toolTip">
-             <string>Вверх (Backspace)</string>
-            </property>
-            <property name="minimumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>26</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-          <item>
-           <widget class="QLineEdit" name="rightPathEdit">
-            <property name="placeholderText">
-             <string>Путь...</string>
-            </property>
-            <property name="maximumSize">
-             <size>
-              <width>16777215</width>
-              <height>22</height>
-             </size>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </item>
-        <item>
-         <widget class="FileTreeView" name="rightTreeView">
-          <property name="sizePolicy">
-           <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
-            <horstretch>0</horstretch>
-            <verstretch>1</verstretch>
-           </sizepolicy>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="rightDriveInfo">
-          <property name="text">
-           <string>Информация о диске</string>
-          </property>
-          <property name="wordWrap">
-           <bool>true</bool>
-          </property>
-          <property name="maximumSize">
-           <size>
-            <width>16777215</width>
-            <height>18</height>
-           </size>
-          </property>
-          <property name="styleSheet">
-           <string>font-size: 8pt; color: #555;</string>
-          </property>
-         </widget>
-        </item>
-        <item>
-         <widget class="QLabel" name="rightStatusLabel">
-          <property name="text">
-           <string>Нет выбора</string>
-          </property>
-          <property name="wordWrap">
-           <bool>true</bool>
-          </property>
-          <property name="maximumSize">
-           <size>
-            <width>16777215</width>
-            <height>18</height>
-           </size>
-          </property>
-          <property name="styleSheet">
-           <string>font-size: 8pt;</string>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
+      <widget class="FilePanel" name="leftPanel"/>
+      <widget class="FilePanel" name="rightPanel"/>
      </widget>
     </item>
    </layout>
@@ -532,6 +208,12 @@
     <addaction name="actionNewFolder"/>
     <addaction name="actionDelete"/>
     <addaction name="actionRename"/>
+    <addaction name="separator"/>
+    <addaction name="actionViewFile"/>
+    <addaction name="actionSearch"/>
+    <addaction name="separator"/>
+    <addaction name="actionPack"/>
+    <addaction name="actionExtract"/>
     <addaction name="separator"/>
     <addaction name="actionRefresh"/>
     <addaction name="separator"/>
@@ -555,6 +237,9 @@
      <string>Вид</string>
     </property>
     <addaction name="actionToggleHidden"/>
+    <addaction name="separator"/>
+    <addaction name="actionNewTab"/>
+    <addaction name="actionCloseTab"/>
    </widget>
    <widget class="QMenu" name="menuNavigation">
     <property name="title">
@@ -599,6 +284,38 @@
    </property>
    <property name="shortcut">
     <string>F2</string>
+   </property>
+  </action>
+  <action name="actionViewFile">
+   <property name="text">
+    <string>Просмотр файла</string>
+   </property>
+   <property name="shortcut">
+    <string>F3</string>
+   </property>
+  </action>
+  <action name="actionSearch">
+   <property name="text">
+    <string>Поиск файлов</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+F</string>
+   </property>
+  </action>
+  <action name="actionPack">
+   <property name="text">
+    <string>Упаковать в ZIP...</string>
+   </property>
+   <property name="shortcut">
+    <string>Alt+F5</string>
+   </property>
+  </action>
+  <action name="actionExtract">
+   <property name="text">
+    <string>Распаковать архив...</string>
+   </property>
+   <property name="shortcut">
+    <string>Alt+F9</string>
    </property>
   </action>
   <action name="actionRefresh">
@@ -676,6 +393,22 @@
     <string>Ctrl+H</string>
    </property>
   </action>
+  <action name="actionNewTab">
+   <property name="text">
+    <string>Новая вкладка</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+T</string>
+   </property>
+  </action>
+  <action name="actionCloseTab">
+   <property name="text">
+    <string>Закрыть вкладку</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+W</string>
+   </property>
+  </action>
   <action name="actionAbout">
    <property name="text">
     <string>О программе</string>
@@ -708,9 +441,9 @@
  </widget>
  <customwidgets>
   <customwidget>
-   <class>FileTreeView</class>
-   <extends>QTreeView</extends>
-   <header>filetreeview.h</header>
+   <class>FilePanel</class>
+   <extends>QWidget</extends>
+   <header>filepanel.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

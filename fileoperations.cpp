@@ -3,10 +3,12 @@
 #include <QDateTime>
 
 // FileOperation - Базовый класс
-FileOperation::FileOperation(QObject *parent)
+FileOperation::FileOperation(ConflictResolution resolution, QObject *parent)
     : QObject(parent)
     , m_cancelled(false)
     , m_paused(false)
+    , m_resolution(static_cast<int>(resolution))
+    , m_pendingResolution(static_cast<int>(ConflictResolution::Skip))
     , m_totalSize(0)
     , m_processedSize(0)
 {
@@ -18,22 +20,30 @@ FileOperation::~FileOperation()
 
 void FileOperation::cancel()
 {
-    m_cancelled = true;
+    m_cancelled.store(true);
 }
 
 void FileOperation::pause()
 {
-    m_paused = true;
+    m_paused.store(true);
 }
 
 void FileOperation::resume()
 {
-    m_paused = false;
+    m_paused.store(false);
+}
+
+void FileOperation::applyConflictResolution(ConflictResolution resolution, bool applyToAll)
+{
+    m_pendingResolution.store(static_cast<int>(resolution));
+    if (applyToAll) {
+        m_resolution.store(static_cast<int>(resolution));
+    }
 }
 
 void FileOperation::checkPause()
 {
-    while (m_paused && !m_cancelled) {
+    while (m_paused.load() && !m_cancelled.load()) {
         QThread::msleep(100);
     }
 }
@@ -45,7 +55,7 @@ qint64 FileOperation::calculateTotalSize(const QString &path)
 
 void FileOperation::buildTaskQueue(const QString &source, const QString &destBase, QQueue<FileTask> &queue)
 {
-    if (m_cancelled) {
+    if (m_cancelled.load()) {
         return;
     }
 
@@ -80,7 +90,7 @@ void FileOperation::buildTaskQueue(const QString &source, const QString &destBas
         );
 
         for (const QFileInfo &entry : entries) {
-            if (m_cancelled) {
+            if (m_cancelled.load()) {
                 break;
             }
             buildTaskQueue(entry.absoluteFilePath(),
@@ -90,13 +100,130 @@ void FileOperation::buildTaskQueue(const QString &source, const QString &destBas
     }
 }
 
+QString FileOperation::handleConflict(const QString &sourcePath, const QString &destinationPath)
+{
+    ConflictResolution resolution = static_cast<ConflictResolution>(m_resolution.load());
+
+    if (resolution == ConflictResolution::Ask) {
+        // Слот в GUI-потоке подключён через BlockingQueuedConnection и
+        // обязательно вызовет applyConflictResolution() до возврата emit.
+        emit conflictDetected(sourcePath, destinationPath);
+        if (m_cancelled.load()) {
+            return QString();
+        }
+        resolution = static_cast<ConflictResolution>(m_pendingResolution.load());
+    }
+
+    switch (resolution) {
+        case ConflictResolution::Skip:
+            return QString();
+
+        case ConflictResolution::Overwrite: {
+            QFileInfo destInfo(destinationPath);
+            if (destInfo.isDir()) {
+                QDir(destinationPath).removeRecursively();
+            } else {
+                QFile::setPermissions(destinationPath,
+                    QFile::permissions(destinationPath) | QFile::WriteUser);
+                QFile::remove(destinationPath);
+            }
+            return destinationPath;
+        }
+
+        case ConflictResolution::Rename: {
+            QFileInfo info(destinationPath);
+            return FileUtils::generateUniqueFileName(
+                info.absolutePath(),
+                info.completeBaseName(),
+                info.suffix()
+            );
+        }
+
+        case ConflictResolution::Ask:
+            return QString();
+    }
+
+    return QString();
+}
+
+bool FileOperation::copyWithProgress(const QString &source, const QString &destination)
+{
+    QFile sourceFile(source);
+    QFile destFile(destination);
+
+    if (!sourceFile.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+
+    if (!destFile.open(QIODevice::WriteOnly)) {
+        sourceFile.close();
+        return false;
+    }
+
+    const qint64 bufferSize = 1024 * 1024;
+    qint64 lastUpdate = 0;
+    qint64 lastSpeedUpdate = QDateTime::currentMSecsSinceEpoch();
+    qint64 speedStartTime = lastSpeedUpdate;
+    qint64 speedStartProcessed = m_processedSize;
+
+    while (!sourceFile.atEnd() && !m_cancelled.load()) {
+        checkPause();
+
+        QByteArray buffer = sourceFile.read(bufferSize);
+        if (buffer.isEmpty() && !sourceFile.atEnd()) {
+            sourceFile.close();
+            destFile.close();
+            return false;
+        }
+
+        qint64 written = destFile.write(buffer);
+        if (written == -1) {
+            sourceFile.close();
+            destFile.close();
+            return false;
+        }
+
+        m_processedSize += written;
+
+        if (m_processedSize - lastUpdate > 100 * 1024) {
+            emit progressChanged(m_processedSize, m_totalSize);
+            lastUpdate = m_processedSize;
+        }
+
+        qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
+        if (currentTime - lastSpeedUpdate > 1000) {
+            qint64 elapsed = currentTime - speedStartTime;
+            if (elapsed > 0) {
+                double speed = ((m_processedSize - speedStartProcessed) * 1000.0) / elapsed;
+                emit speedChanged(speed);
+            }
+            lastSpeedUpdate = currentTime;
+        }
+    }
+
+    QFile::Permissions sourcePerms = sourceFile.permissions();
+    sourceFile.close();
+    destFile.close();
+
+    QFile(destination).setPermissions(sourcePerms);
+
+    emit progressChanged(m_processedSize, m_totalSize);
+
+    return !m_cancelled.load();
+}
+
+bool FileOperation::createDirectory(const QString &path)
+{
+    QDir dir;
+    return dir.mkpath(path);
+}
+
 // CopyOperation - Копирование
 CopyOperation::CopyOperation(const QStringList &sources, const QString &destination,
                            ConflictResolution resolution, QObject *parent)
-    : FileOperation(parent)
+    : FileOperation(resolution, parent)
     , m_sources(sources)
     , m_destination(destination)
-    , m_resolution(resolution)
     , m_startTime(0)
 {
 }
@@ -107,7 +234,7 @@ void CopyOperation::execute()
 
     m_totalSize = 0;
     for (const QString &source : m_sources) {
-        if (m_cancelled) {
+        if (m_cancelled.load()) {
             emit finished(false, "Отменено");
             return;
         }
@@ -123,13 +250,12 @@ void CopyOperation::execute()
 
     QQueue<FileTask> taskQueue;
     for (const QString &source : m_sources) {
-        if (m_cancelled) {
+        if (m_cancelled.load()) {
             emit finished(false, "Отменено");
             return;
         }
 
         QFileInfo sourceInfo(source);
-        QString destPath = m_destination;
 
         QFileInfo destInfo(m_destination);
         if (destInfo.isDir()) {
@@ -147,7 +273,7 @@ void CopyOperation::execute()
     emit statusChanged("Копирование файлов...");
     m_startTime = QDateTime::currentMSecsSinceEpoch();
 
-    while (!taskQueue.isEmpty() && !m_cancelled) {
+    while (!taskQueue.isEmpty() && !m_cancelled.load()) {
         checkPause();
 
         FileTask task = taskQueue.dequeue();
@@ -158,7 +284,7 @@ void CopyOperation::execute()
         }
     }
 
-    if (m_cancelled) {
+    if (m_cancelled.load()) {
         emit finished(false, "Отменено пользователем");
     } else {
         emit finished(true, "Копирование завершено успешно");
@@ -175,11 +301,11 @@ bool CopyOperation::copyFile(const FileTask &task)
 
     QString destPath = task.destinationPath;
     if (QFile::exists(destPath)) {
-        destPath = handleConflict(destPath);
+        destPath = handleConflict(task.sourcePath, destPath);
         if (destPath.isEmpty()) {
             m_processedSize += task.size;
             emit progressChanged(m_processedSize, m_totalSize);
-            return true;
+            return !m_cancelled.load();
         }
     }
 
@@ -190,120 +316,41 @@ bool CopyOperation::copyFile(const FileTask &task)
 
     emit currentFileChanged(sourceInfo.fileName());
 
-    return copyFileContents(task.sourcePath, destPath, task.size);
-}
-
-bool CopyOperation::copyFileContents(const QString &source, const QString &destination, qint64 fileSize)
-{
-    QFile sourceFile(source);
-    QFile destFile(destination);
-
-    if (!sourceFile.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-
-    if (!destFile.open(QIODevice::WriteOnly)) {
-        sourceFile.close();
-        return false;
-    }
-
-    const qint64 bufferSize = 1024 * 1024;
-    qint64 copied = 0;
-    qint64 lastUpdate = 0;
-    qint64 lastSpeedUpdate = QDateTime::currentMSecsSinceEpoch();
-
-    while (!sourceFile.atEnd() && !m_cancelled) {
-        checkPause();
-
-        QByteArray buffer = sourceFile.read(bufferSize);
-        qint64 written = destFile.write(buffer);
-
-        if (written == -1) {
-            sourceFile.close();
-            destFile.close();
-            return false;
-        }
-
-        copied += written;
-        m_processedSize += written;
-
-        if (m_processedSize - lastUpdate > 100 * 1024) {
-            emit progressChanged(m_processedSize, m_totalSize);
-            lastUpdate = m_processedSize;
-        }
-
-        qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
-        if (currentTime - lastSpeedUpdate > 1000) {
-            qint64 elapsed = currentTime - m_startTime;
-            if (elapsed > 0) {
-                double speed = (m_processedSize * 1000.0) / elapsed;
-                emit speedChanged(speed);
-            }
-            lastSpeedUpdate = currentTime;
-        }
-    }
-
-    QFile::Permissions sourcePerms = sourceFile.permissions();
-    sourceFile.close();
-    destFile.close();
-
-    QFile(destination).setPermissions(sourcePerms);
-
-    emit progressChanged(m_processedSize, m_totalSize);
-
-    return !m_cancelled;
-}
-
-QString CopyOperation::handleConflict(const QString &destinationPath)
-{
-    switch (m_resolution) {
-        case ConflictResolution::Skip:
-            return QString();
-
-        case ConflictResolution::Overwrite:
-            QFile::remove(destinationPath);
-            return destinationPath;
-
-        case ConflictResolution::Rename: {
-            QFileInfo info(destinationPath);
-            return FileUtils::generateUniqueFileName(
-                info.absolutePath(),
-                info.completeBaseName(),
-                info.suffix()
-            );
-        }
-
-        case ConflictResolution::Ask:
-            emit conflictDetected(destinationPath, destinationPath);
-            return destinationPath;
-    }
-
-    return destinationPath;
-}
-
-bool CopyOperation::createDirectory(const QString &path)
-{
-    QDir dir;
-    return dir.mkpath(path);
+    return copyWithProgress(task.sourcePath, destPath);
 }
 
 // MoveOperation - Перемещение
 MoveOperation::MoveOperation(const QStringList &sources, const QString &destination,
                            ConflictResolution resolution, QObject *parent)
-    : FileOperation(parent)
+    : FileOperation(resolution, parent)
     , m_sources(sources)
     , m_destination(destination)
-    , m_resolution(resolution)
 {
 }
 
 void MoveOperation::execute()
 {
+    emit statusChanged("Подсчет размера...");
+
+    m_totalSize = 0;
+    for (const QString &source : m_sources) {
+        if (m_cancelled.load()) {
+            emit finished(false, "Отменено");
+            return;
+        }
+        m_totalSize += calculateTotalSize(source);
+    }
+
+    if (m_totalSize == 0) {
+        emit finished(true, "Нечего перемещать");
+        return;
+    }
+
     emit statusChanged("Перемещение файлов...");
 
     int successCount = 0;
     for (const QString &source : m_sources) {
-        if (m_cancelled) {
+        if (m_cancelled.load()) {
             emit finished(false, QString("Отменено. Перемещено %1 из %2 элементов")
                         .arg(successCount).arg(m_sources.size()));
             return;
@@ -328,10 +375,15 @@ void MoveOperation::execute()
             return;
         }
 
-        emit progressChanged(successCount, m_sources.size());
+        emit progressChanged(m_processedSize, m_totalSize);
     }
 
-    emit finished(true, QString("Перемещено %1 элементов успешно").arg(successCount));
+    if (m_cancelled.load()) {
+        emit finished(false, QString("Отменено. Перемещено %1 из %2 элементов")
+                    .arg(successCount).arg(m_sources.size()));
+    } else {
+        emit finished(true, QString("Перемещено %1 элементов успешно").arg(successCount));
+    }
 }
 
 bool MoveOperation::moveItem(const QString &source, const QString &destination)
@@ -340,9 +392,11 @@ bool MoveOperation::moveItem(const QString &source, const QString &destination)
 
     QString destPath = destination;
     if (QFile::exists(destPath)) {
-        destPath = handleConflict(destPath);
+        destPath = handleConflict(source, destPath);
         if (destPath.isEmpty()) {
-            return true;
+            m_processedSize += calculateTotalSize(source);
+            emit progressChanged(m_processedSize, m_totalSize);
+            return !m_cancelled.load();
         }
     }
 
@@ -361,18 +415,20 @@ bool MoveOperation::moveItem(const QString &source, const QString &destination)
 
 bool MoveOperation::moveFile(const QString &source, const QString &destination)
 {
+    // Быстрое переименование в пределах одного тома
     if (QFile::rename(source, destination)) {
+        m_processedSize += QFileInfo(destination).size();
+        emit progressChanged(m_processedSize, m_totalSize);
         return true;
     }
 
-    QFile sourceFile(source);
-    if (!QFile::copy(source, destination)) {
+    // Между дисками: копирование с прогрессом + удаление исходника
+    emit currentFileChanged(QFileInfo(source).fileName());
+    if (!copyWithProgress(source, destination)) {
         return false;
     }
 
-    QFile destFile(destination);
-    destFile.setPermissions(sourceFile.permissions());
-
+    QFile::setPermissions(source, QFile::permissions(source) | QFile::WriteUser);
     return QFile::remove(source);
 }
 
@@ -380,6 +436,8 @@ bool MoveOperation::moveDirectory(const QString &source, const QString &destinat
 {
     QDir dir;
     if (dir.rename(source, destination)) {
+        m_processedSize += calculateTotalSize(destination);
+        emit progressChanged(m_processedSize, m_totalSize);
         return true;
     }
 
@@ -394,7 +452,7 @@ bool MoveOperation::moveDirectory(const QString &source, const QString &destinat
     );
 
     for (const QFileInfo &entry : entries) {
-        if (m_cancelled) {
+        if (m_cancelled.load()) {
             return false;
         }
 
@@ -409,47 +467,41 @@ bool MoveOperation::moveDirectory(const QString &source, const QString &destinat
     return sourceDir.rmdir(source);
 }
 
-QString MoveOperation::handleConflict(const QString &destinationPath)
-{
-    switch (m_resolution) {
-        case ConflictResolution::Skip:
-            return QString();
-
-        case ConflictResolution::Overwrite:
-            QFile::remove(destinationPath);
-            return destinationPath;
-
-        case ConflictResolution::Rename: {
-            QFileInfo info(destinationPath);
-            return FileUtils::generateUniqueFileName(
-                info.absolutePath(),
-                info.completeBaseName(),
-                info.suffix()
-            );
-        }
-
-        case ConflictResolution::Ask:
-            emit conflictDetected(destinationPath, destinationPath);
-            return destinationPath;
-    }
-
-    return destinationPath;
-}
-
 // DeleteOperation - Удаление
 DeleteOperation::DeleteOperation(const QStringList &paths, QObject *parent)
-    : FileOperation(parent)
+    : FileOperation(ConflictResolution::Skip, parent)
     , m_paths(paths)
+    , m_totalItems(0)
+    , m_processedItems(0)
 {
 }
 
 void DeleteOperation::execute()
 {
+    emit statusChanged("Подсчет элементов...");
+
+    m_totalItems = 0;
+    for (const QString &path : m_paths) {
+        if (m_cancelled.load()) {
+            emit finished(false, "Отменено");
+            return;
+        }
+        int files = 0, dirs = 0;
+        FileUtils::countItems(path, files, dirs, &m_cancelled);
+        m_totalItems += files + dirs;
+    }
+
+    if (m_totalItems == 0) {
+        emit finished(true, "Нечего удалять");
+        return;
+    }
+
     emit statusChanged("Удаление элементов...");
 
+    m_processedItems = 0;
     int successCount = 0;
     for (const QString &path : m_paths) {
-        if (m_cancelled) {
+        if (m_cancelled.load()) {
             emit finished(false, QString("Отменено. Удалено %1 из %2 элементов")
                         .arg(successCount).arg(m_paths.size()));
             return;
@@ -457,17 +509,12 @@ void DeleteOperation::execute()
 
         checkPause();
 
-        QFileInfo info(path);
-        emit currentFileChanged(info.fileName());
-
         if (deleteItem(path)) {
             successCount++;
         } else {
             emit finished(false, "Не удалось удалить: " + path);
             return;
         }
-
-        emit progressChanged(successCount, m_paths.size());
     }
 
     emit finished(true, QString("Удалено %1 элементов успешно").arg(successCount));
@@ -477,7 +524,7 @@ bool DeleteOperation::deleteItem(const QString &path)
 {
     QFileInfo info(path);
 
-    if (info.isFile()) {
+    if (info.isFile() || info.isSymLink()) {
         return deleteFile(path);
     } else if (info.isDir()) {
         return deleteDirectory(path);
@@ -488,7 +535,19 @@ bool DeleteOperation::deleteItem(const QString &path)
 
 bool DeleteOperation::deleteFile(const QString &path)
 {
-    return QFile::remove(path);
+    emit currentFileChanged(QFileInfo(path).fileName());
+
+    if (!QFile::remove(path)) {
+        // На Windows файлы «только для чтения» не удаляются — снимаем атрибут
+        QFile::setPermissions(path, QFile::permissions(path) | QFile::WriteUser);
+        if (!QFile::remove(path)) {
+            return false;
+        }
+    }
+
+    m_processedItems++;
+    emit progressChanged(m_processedItems, m_totalItems);
+    return true;
 }
 
 bool DeleteOperation::deleteDirectory(const QString &path)
@@ -501,7 +560,7 @@ bool DeleteOperation::deleteDirectory(const QString &path)
     );
 
     for (const QFileInfo &entry : entries) {
-        if (m_cancelled) {
+        if (m_cancelled.load()) {
             return false;
         }
 
@@ -512,7 +571,13 @@ bool DeleteOperation::deleteDirectory(const QString &path)
         }
     }
 
-    return dir.rmdir(path);
+    if (!dir.rmdir(path)) {
+        return false;
+    }
+
+    m_processedItems++;
+    emit progressChanged(m_processedItems, m_totalItems);
+    return true;
 }
 
 // FileOperationWorker - Worker thread
@@ -538,9 +603,15 @@ FileOperationWorker::FileOperationWorker(FileOperation *operation, QObject *pare
 
 FileOperationWorker::~FileOperationWorker()
 {
-    if (m_operation) {
-        m_operation->deleteLater();
+    if (isRunning()) {
+        if (m_operation) {
+            m_operation->cancel();
+        }
+        wait();
     }
+    // Поток завершён — объект можно удалить напрямую
+    delete m_operation;
+    m_operation = nullptr;
 }
 
 void FileOperationWorker::cancel()

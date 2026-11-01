@@ -14,21 +14,29 @@ SOURCES += \
     main.cpp \
     mainwindow.cpp \
     filetreeview.cpp \
+    filepanel.cpp \
+    filesortproxymodel.cpp \
     fileutils.cpp \
     fileoperations.cpp \
     operationprogressdialog.cpp \
     filepropertydialog.cpp \
-    conflictdialog.cpp
+    conflictdialog.cpp \
+    searchdialog.cpp \
+    fileviewer.cpp
 
 # Заголовочные файлы
 HEADERS += \
     mainwindow.h \
     filetreeview.h \
+    filepanel.h \
+    filesortproxymodel.h \
     fileutils.h \
     fileoperations.h \
     operationprogressdialog.h \
     filepropertydialog.h \
-    conflictdialog.h
+    conflictdialog.h \
+    searchdialog.h \
+    fileviewer.h
 
 # UI файлы
 FORMS += \

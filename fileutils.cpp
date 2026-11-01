@@ -73,9 +73,9 @@ bool FileUtils::isAncestor(const QString &ancestor, const QString &path)
            canonicalPath == canonicalAncestor;
 }
 
-qint64 FileUtils::calculateTotalSize(const QString &path, bool *cancelled)
+qint64 FileUtils::calculateTotalSize(const QString &path, std::atomic<bool> *cancelled)
 {
-    if (cancelled && *cancelled) {
+    if (cancelled && cancelled->load()) {
         return 0;
     }
 
@@ -99,7 +99,7 @@ qint64 FileUtils::calculateTotalSize(const QString &path, bool *cancelled)
         );
 
         for (const QFileInfo &entry : entries) {
-            if (cancelled && *cancelled) {
+            if (cancelled && cancelled->load()) {
                 break;
             }
             totalSize += calculateTotalSize(entry.absoluteFilePath(), cancelled);
@@ -111,9 +111,9 @@ qint64 FileUtils::calculateTotalSize(const QString &path, bool *cancelled)
     return 0;
 }
 
-void FileUtils::countItems(const QString &path, int &fileCount, int &dirCount, bool *cancelled)
+void FileUtils::countItems(const QString &path, int &fileCount, int &dirCount, std::atomic<bool> *cancelled)
 {
-    if (cancelled && *cancelled) {
+    if (cancelled && cancelled->load()) {
         return;
     }
 
@@ -138,7 +138,7 @@ void FileUtils::countItems(const QString &path, int &fileCount, int &dirCount, b
         );
 
         for (const QFileInfo &entry : entries) {
-            if (cancelled && *cancelled) {
+            if (cancelled && cancelled->load()) {
                 break;
             }
             countItems(entry.absoluteFilePath(), fileCount, dirCount, cancelled);

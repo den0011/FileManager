@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QFile>
+#include <atomic>
 #include "fileutils.h"
 
 enum class OperationType {
@@ -34,15 +35,20 @@ class FileOperation : public QObject
     Q_OBJECT
 
 public:
-    explicit FileOperation(QObject *parent = nullptr);
+    explicit FileOperation(ConflictResolution resolution = ConflictResolution::Ask,
+                           QObject *parent = nullptr);
     virtual ~FileOperation();
 
     void cancel();
     void pause();
     void resume();
 
-    bool isCancelled() const { return m_cancelled; }
-    bool isPaused() const { return m_paused; }
+    // Вызывается из GUI-потока, когда пользователь выбрал решение в диалоге
+    // конфликтов (рабочий поток в этот момент заблокирован на ожидании).
+    void applyConflictResolution(ConflictResolution resolution, bool applyToAll);
+
+    bool isCancelled() const { return m_cancelled.load(); }
+    bool isPaused() const { return m_paused.load(); }
 
 signals:
     void progressChanged(qint64 current, qint64 total);
@@ -53,14 +59,19 @@ signals:
     void conflictDetected(const QString &sourcePath, const QString &destinationPath);
 
 protected:
-    bool m_cancelled;
-    bool m_paused;
+    std::atomic<bool> m_cancelled;
+    std::atomic<bool> m_paused;
+    std::atomic<int> m_resolution;         // ConflictResolution
+    std::atomic<int> m_pendingResolution;  // результат диалога для Ask
     qint64 m_totalSize;
     qint64 m_processedSize;
 
     void checkPause();
     qint64 calculateTotalSize(const QString &path);
     void buildTaskQueue(const QString &source, const QString &destBase, QQueue<FileTask> &queue);
+    QString handleConflict(const QString &sourcePath, const QString &destinationPath);
+    bool copyWithProgress(const QString &source, const QString &destination);
+    static bool createDirectory(const QString &path);
 };
 
 class CopyOperation : public FileOperation
@@ -69,7 +80,7 @@ class CopyOperation : public FileOperation
 
 public:
     explicit CopyOperation(const QStringList &sources, const QString &destination,
-                          ConflictResolution resolution = ConflictResolution::Rename,
+                          ConflictResolution resolution = ConflictResolution::Ask,
                           QObject *parent = nullptr);
 
     void execute();
@@ -77,13 +88,9 @@ public:
 private:
     QStringList m_sources;
     QString m_destination;
-    ConflictResolution m_resolution;
     qint64 m_startTime;
 
     bool copyFile(const FileTask &task);
-    bool copyFileContents(const QString &source, const QString &destination, qint64 fileSize);
-    QString handleConflict(const QString &destinationPath);
-    bool createDirectory(const QString &path);
 };
 
 class MoveOperation : public FileOperation
@@ -92,7 +99,7 @@ class MoveOperation : public FileOperation
 
 public:
     explicit MoveOperation(const QStringList &sources, const QString &destination,
-                          ConflictResolution resolution = ConflictResolution::Rename,
+                          ConflictResolution resolution = ConflictResolution::Ask,
                           QObject *parent = nullptr);
 
     void execute();
@@ -100,12 +107,10 @@ public:
 private:
     QStringList m_sources;
     QString m_destination;
-    ConflictResolution m_resolution;
 
     bool moveItem(const QString &source, const QString &destination);
     bool moveFile(const QString &source, const QString &destination);
     bool moveDirectory(const QString &source, const QString &destination);
-    QString handleConflict(const QString &destinationPath);
 };
 
 class DeleteOperation : public FileOperation
@@ -119,6 +124,8 @@ public:
 
 private:
     QStringList m_paths;
+    int m_totalItems;
+    int m_processedItems;
 
     bool deleteItem(const QString &path);
     bool deleteFile(const QString &path);

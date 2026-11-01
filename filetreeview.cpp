@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QDesktopServices>
 #include <QUrl>
+#include <QSortFilterProxyModel>
 
 FileTreeView::FileTreeView(QWidget *parent)
     : QTreeView(parent)
@@ -15,6 +16,16 @@ FileTreeView::FileTreeView(QWidget *parent)
     setContextMenuPolicy(Qt::DefaultContextMenu);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
     setSortingEnabled(true);
+    setUniformRowHeights(true);
+    setAllColumnsShowFocus(true);
+}
+
+QString FileTreeView::filePathFromIndex(const QModelIndex &index) const
+{
+    if (!index.isValid()) {
+        return QString();
+    }
+    return model()->data(index, QFileSystemModel::FilePathRole).toString();
 }
 
 QStringList FileTreeView::getSelectedPaths() const
@@ -23,7 +34,7 @@ QStringList FileTreeView::getSelectedPaths() const
     QModelIndexList indexes = selectionModel()->selectedRows();
 
     for (const QModelIndex &index : indexes) {
-        QString path = model()->data(index, QFileSystemModel::FilePathRole).toString();
+        QString path = filePathFromIndex(index);
         if (!path.isEmpty()) {
             paths.append(path);
         }
@@ -39,7 +50,7 @@ QString FileTreeView::getCurrentPath() const
         return getRootPath();
     }
 
-    QString path = model()->data(index, QFileSystemModel::FilePathRole).toString();
+    QString path = filePathFromIndex(index);
     QFileInfo info(path);
 
     return info.isDir() ? path : info.absolutePath();
@@ -47,15 +58,14 @@ QString FileTreeView::getCurrentPath() const
 
 QString FileTreeView::getRootPath() const
 {
-    QModelIndex rootIdx = rootIndex();
-    return model()->data(rootIdx, QFileSystemModel::FilePathRole).toString();
+    return filePathFromIndex(rootIndex());
 }
 
 QString FileTreeView::getPathAtPosition(const QPoint &pos) const
 {
     QModelIndex index = indexAt(pos);
     if (index.isValid()) {
-        QString path = model()->data(index, QFileSystemModel::FilePathRole).toString();
+        QString path = filePathFromIndex(index);
         QFileInfo info(path);
         return info.isDir() ? path : info.absolutePath();
     }
@@ -144,6 +154,9 @@ void FileTreeView::showContextMenu(const QPoint &pos)
             });
         } else {
             menu.addAction(QIcon(":/icons/file.png"), "Открыть", this, &FileTreeView::openRequested);
+
+            QAction *viewAction = menu.addAction("Просмотр", this, &FileTreeView::viewRequested);
+            viewAction->setShortcut(Qt::Key_F3);
         }
         menu.addSeparator();
     }
@@ -211,6 +224,22 @@ void FileTreeView::keyPressEvent(QKeyEvent *event)
             emit renameRequested();
             break;
 
+        case Qt::Key_F3:
+            emit viewRequested();
+            break;
+
+        case Qt::Key_F5:
+            emit copyToRequested();
+            break;
+
+        case Qt::Key_F6:
+            emit moveToRequested();
+            break;
+
+        case Qt::Key_F7:
+            emit newFolderRequested();
+            break;
+
         case Qt::Key_Return:
         case Qt::Key_Enter: {
             QStringList paths = getSelectedPaths();
@@ -235,11 +264,17 @@ void FileTreeView::keyPressEvent(QKeyEvent *event)
     }
 }
 
+void FileTreeView::focusInEvent(QFocusEvent *event)
+{
+    QTreeView::focusInEvent(event);
+    emit focused();
+}
+
 void FileTreeView::mouseDoubleClickEvent(QMouseEvent *event)
 {
     QModelIndex index = indexAt(event->pos());
     if (index.isValid()) {
-        QString path = model()->data(index, QFileSystemModel::FilePathRole).toString();
+        QString path = filePathFromIndex(index);
         QFileInfo info(path);
 
         if (info.isDir()) {

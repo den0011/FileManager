@@ -8,6 +8,9 @@
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
+    , m_leftPanel(nullptr)
+    , m_rightPanel(nullptr)
+    , m_activePanel(nullptr)
     , m_clipboardIsCut(false)
 {
     ui->setupUi(this);
@@ -21,84 +24,33 @@ MainWindow::~MainWindow()
 
 void MainWindow::initializeUI()
 {
-    setupUI();
+    m_leftPanel = ui->leftPanel;
+    m_rightPanel = ui->rightPanel;
+    m_activePanel = m_leftPanel;
+
     setupIcons();
     setupConnections();
-    loadDrives();
-}
 
-void MainWindow::setupUI()
-{
-    // Создание моделей
-    m_leftModel = new QFileSystemModel(this);
-    m_leftModel->setRootPath("");
-    m_leftModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs);
-    m_leftModel->setReadOnly(false);
+    // Инициализация панелей: левая — первый диск, правая — второй (если есть)
+    QFileInfoList drives = QDir::drives();
+    QString leftDrive = drives.isEmpty() ? QString() : drives.first().absoluteFilePath();
+    QString rightDrive = drives.size() > 1 ? drives.at(1).absoluteFilePath() : leftDrive;
 
-    m_rightModel = new QFileSystemModel(this);
-    m_rightModel->setRootPath("");
-    m_rightModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::AllDirs);
-    m_rightModel->setReadOnly(false);
+    m_leftPanel->initialize(leftDrive);
+    m_rightPanel->initialize(rightDrive);
 
-    // Установка моделей
-    ui->leftTreeView->setModel(m_leftModel);
-    ui->rightTreeView->setModel(m_rightModel);
-
-    QCoreApplication::processEvents();
-
-    // Настройка левого дерева
-    if (ui->leftTreeView->header()) {
-        QHeaderView *header = ui->leftTreeView->header();
-        header->setStretchLastSection(false);
-        if (header->count() > 0) {
-            header->setSectionResizeMode(0, QHeaderView::Stretch);
-            if (header->count() > 1) header->resizeSection(1, 100);
-            if (header->count() > 2) header->resizeSection(2, 120);
-            if (header->count() > 3) header->resizeSection(3, 150);
-        }
-    }
-
-    // Настройка правого дерева
-    if (ui->rightTreeView->header()) {
-        QHeaderView *header = ui->rightTreeView->header();
-        header->setStretchLastSection(false);
-        if (header->count() > 0) {
-            header->setSectionResizeMode(0, QHeaderView::Stretch);
-            if (header->count() > 1) header->resizeSection(1, 100);
-            if (header->count() > 2) header->resizeSection(2, 120);
-            if (header->count() > 3) header->resizeSection(3, 150);
-        }
-    }
-
-    // Сортировка
-    ui->leftTreeView->setSortingEnabled(true);
-    ui->leftTreeView->sortByColumn(0, Qt::AscendingOrder);
-    ui->rightTreeView->setSortingEnabled(true);
-    ui->rightTreeView->sortByColumn(0, Qt::AscendingOrder);
-
-    // Кнопки навигации - начальное состояние
-    updateNavigationButtons();
+    m_leftPanel->focusView();
 
     statusBar()->showMessage("Готов");
 }
 
 void MainWindow::setupIcons()
 {
-    // Иконки кнопок тулбара
     ui->btnCopyToOther->setIcon(QIcon(":/icons/copy.png"));
     ui->btnMoveToOther->setIcon(QIcon(":/icons/cut.png"));
     ui->btnDelete->setIcon(QIcon(":/icons/delete.png"));
     ui->btnNewFolder->setIcon(QIcon(":/icons/folder.png"));
 
-    // Иконки навигации
-    ui->btnLeftBack->setText("<");
-    ui->btnLeftForward->setText(">");
-    ui->btnLeftUp->setText("..");
-    ui->btnRightBack->setText("<");
-    ui->btnRightForward->setText(">");
-    ui->btnRightUp->setText("..");
-
-    // Иконки меню
     ui->actionCopy->setIcon(QIcon(":/icons/copy.png"));
     ui->actionCut->setIcon(QIcon(":/icons/cut.png"));
     ui->actionPaste->setIcon(QIcon(":/icons/paste.png"));
@@ -106,53 +58,31 @@ void MainWindow::setupIcons()
     ui->actionRefresh->setIcon(QIcon(":/icons/refresh.png"));
     ui->actionNewFolder->setIcon(QIcon(":/icons/folder.png"));
 
-    // Иконка приложения
     setWindowIcon(QIcon(":/icons/filemanager.png"));
+}
+
+void MainWindow::connectPanelSignals(FilePanel *panel)
+{
+    connect(panel, &FilePanel::activated, this, &MainWindow::onPanelActivated);
+
+    connect(panel, &FilePanel::filesDropped, this, &MainWindow::onFilesDropped);
+    connect(panel, &FilePanel::copyRequested, this, &MainWindow::onCopyRequested);
+    connect(panel, &FilePanel::cutRequested, this, &MainWindow::onCutRequested);
+    connect(panel, &FilePanel::pasteRequested, this, &MainWindow::onPasteRequested);
+    connect(panel, &FilePanel::deleteRequested, this, &MainWindow::onDeleteRequested);
+    connect(panel, &FilePanel::renameRequested, this, &MainWindow::onRenameRequested);
+    connect(panel, &FilePanel::newFolderRequested, this, &MainWindow::onNewFolderRequested);
+    connect(panel, &FilePanel::propertiesRequested, this, &MainWindow::onPropertiesRequested);
+    connect(panel, &FilePanel::openRequested, this, &MainWindow::onOpenRequested);
+    connect(panel, &FilePanel::viewRequested, this, &MainWindow::onViewRequested);
+    connect(panel, &FilePanel::copyToRequested, this, &MainWindow::onCopyToOtherPanel);
+    connect(panel, &FilePanel::moveToRequested, this, &MainWindow::onMoveToOtherPanel);
 }
 
 void MainWindow::setupConnections()
 {
-    // Комбо-боксы дисков
-    connect(ui->leftDriveCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &MainWindow::onLeftDriveChanged);
-    connect(ui->rightDriveCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &MainWindow::onRightDriveChanged);
-
-    // Изменение выбора
-    connect(ui->leftTreeView->selectionModel(), &QItemSelectionModel::selectionChanged,
-            this, &MainWindow::onLeftSelectionChanged);
-    connect(ui->rightTreeView->selectionModel(), &QItemSelectionModel::selectionChanged,
-            this, &MainWindow::onRightSelectionChanged);
-
-    // Сигналы левого дерева
-    connect(ui->leftTreeView, &FileTreeView::filesDropped, this, &MainWindow::onFilesDropped);
-    connect(ui->leftTreeView, &FileTreeView::copyRequested, this, &MainWindow::onCopyRequested);
-    connect(ui->leftTreeView, &FileTreeView::cutRequested, this, &MainWindow::onCutRequested);
-    connect(ui->leftTreeView, &FileTreeView::pasteRequested, this, &MainWindow::onPasteRequested);
-    connect(ui->leftTreeView, &FileTreeView::deleteRequested, this, &MainWindow::onDeleteRequested);
-    connect(ui->leftTreeView, &FileTreeView::renameRequested, this, &MainWindow::onRenameRequested);
-    connect(ui->leftTreeView, &FileTreeView::newFolderRequested, this, &MainWindow::onNewFolderRequested);
-    connect(ui->leftTreeView, &FileTreeView::propertiesRequested, this, &MainWindow::onPropertiesRequested);
-    connect(ui->leftTreeView, &FileTreeView::openRequested, this, &MainWindow::onOpenRequested);
-    connect(ui->leftTreeView, &FileTreeView::navigateToDirectory, this, &MainWindow::onNavigateToDirectory);
-    connect(ui->leftTreeView, &FileTreeView::goUpRequested, this, &MainWindow::onGoUp);
-    connect(ui->leftTreeView, &FileTreeView::copyToRequested, this, &MainWindow::onCopyToOtherPanel);
-    connect(ui->leftTreeView, &FileTreeView::moveToRequested, this, &MainWindow::onMoveToOtherPanel);
-
-    // Сигналы правого дерева
-    connect(ui->rightTreeView, &FileTreeView::filesDropped, this, &MainWindow::onFilesDropped);
-    connect(ui->rightTreeView, &FileTreeView::copyRequested, this, &MainWindow::onCopyRequested);
-    connect(ui->rightTreeView, &FileTreeView::cutRequested, this, &MainWindow::onCutRequested);
-    connect(ui->rightTreeView, &FileTreeView::pasteRequested, this, &MainWindow::onPasteRequested);
-    connect(ui->rightTreeView, &FileTreeView::deleteRequested, this, &MainWindow::onDeleteRequested);
-    connect(ui->rightTreeView, &FileTreeView::renameRequested, this, &MainWindow::onRenameRequested);
-    connect(ui->rightTreeView, &FileTreeView::newFolderRequested, this, &MainWindow::onNewFolderRequested);
-    connect(ui->rightTreeView, &FileTreeView::propertiesRequested, this, &MainWindow::onPropertiesRequested);
-    connect(ui->rightTreeView, &FileTreeView::openRequested, this, &MainWindow::onOpenRequested);
-    connect(ui->rightTreeView, &FileTreeView::navigateToDirectory, this, &MainWindow::onNavigateToDirectory);
-    connect(ui->rightTreeView, &FileTreeView::goUpRequested, this, &MainWindow::onGoUp);
-    connect(ui->rightTreeView, &FileTreeView::copyToRequested, this, &MainWindow::onCopyToOtherPanel);
-    connect(ui->rightTreeView, &FileTreeView::moveToRequested, this, &MainWindow::onMoveToOtherPanel);
+    connectPanelSignals(m_leftPanel);
+    connectPanelSignals(m_rightPanel);
 
     // Действия меню
     connect(ui->actionRefresh, &QAction::triggered, this, &MainWindow::onRefresh);
@@ -168,6 +98,12 @@ void MainWindow::setupConnections()
     connect(ui->actionPaste, &QAction::triggered, this, &MainWindow::onPasteRequested);
     connect(ui->actionSelectAll, &QAction::triggered, this, &MainWindow::onSelectAll);
     connect(ui->actionInvertSelection, &QAction::triggered, this, &MainWindow::onInvertSelection);
+    connect(ui->actionViewFile, &QAction::triggered, this, &MainWindow::onViewRequested);
+    connect(ui->actionSearch, &QAction::triggered, this, &MainWindow::onSearch);
+    connect(ui->actionNewTab, &QAction::triggered, this, &MainWindow::onNewTab);
+    connect(ui->actionCloseTab, &QAction::triggered, this, &MainWindow::onCloseTab);
+    connect(ui->actionPack, &QAction::triggered, this, &MainWindow::onPackToZip);
+    connect(ui->actionExtract, &QAction::triggered, this, &MainWindow::onExtractArchive);
 
     // Навигация (меню)
     connect(ui->actionGoUp, &QAction::triggered, this, &MainWindow::onGoUp);
@@ -181,374 +117,44 @@ void MainWindow::setupConnections()
     connect(ui->btnNewFolder, &QPushButton::clicked, this, &MainWindow::onNewFolderRequested);
     connect(ui->btnSwapPanels, &QPushButton::clicked, this, &MainWindow::onSwapPanels);
     connect(ui->btnSyncPanels, &QPushButton::clicked, this, &MainWindow::onSyncPanels);
-
-    // Кнопки навигации - левая панель
-    connect(ui->btnLeftBack, &QPushButton::clicked, [this]() {
-        ui->leftTreeView->setFocus();
-        onGoBack();
-    });
-    connect(ui->btnLeftForward, &QPushButton::clicked, [this]() {
-        ui->leftTreeView->setFocus();
-        onGoForward();
-    });
-    connect(ui->btnLeftUp, &QPushButton::clicked, [this]() {
-        ui->leftTreeView->setFocus();
-        onGoUp();
-    });
-
-    // Кнопки навигации - правая панель
-    connect(ui->btnRightBack, &QPushButton::clicked, [this]() {
-        ui->rightTreeView->setFocus();
-        onGoBack();
-    });
-    connect(ui->btnRightForward, &QPushButton::clicked, [this]() {
-        ui->rightTreeView->setFocus();
-        onGoForward();
-    });
-    connect(ui->btnRightUp, &QPushButton::clicked, [this]() {
-        ui->rightTreeView->setFocus();
-        onGoUp();
-    });
-
-    // Адресные строки
-    connect(ui->leftPathEdit, &QLineEdit::returnPressed,
-            this, &MainWindow::onLeftPathEditReturnPressed);
-    connect(ui->rightPathEdit, &QLineEdit::returnPressed,
-            this, &MainWindow::onRightPathEditReturnPressed);
-}
-
-void MainWindow::loadDrives()
-{
-    QFileInfoList drives = QDir::drives();
-
-    for (const QFileInfo &drive : drives) {
-        QString path = drive.absoluteFilePath();
-        QStorageInfo storage(path);
-        QString displayName = storage.displayName();
-        if (displayName.isEmpty()) {
-            displayName = path;
-        } else {
-            displayName = QString("%1 (%2)").arg(displayName, path);
-        }
-
-        ui->leftDriveCombo->addItem(displayName, path);
-        ui->rightDriveCombo->addItem(displayName, path);
-    }
-
-    if (!drives.isEmpty()) {
-        ui->leftDriveCombo->setCurrentIndex(0);
-        ui->rightDriveCombo->setCurrentIndex(drives.size() > 1 ? 1 : 0);
-
-        QTimer::singleShot(100, this, [this]() {
-            onLeftDriveChanged(ui->leftDriveCombo->currentIndex());
-            onRightDriveChanged(ui->rightDriveCombo->currentIndex());
-        });
-    }
 }
 
 // ============================================================================
-// Выбор дисков
+// Панели
 // ============================================================================
 
-void MainWindow::onLeftDriveChanged(int index)
+void MainWindow::onPanelActivated(FilePanel *panel)
 {
-    QString path = ui->leftDriveCombo->itemData(index).toString();
-    if (path.isEmpty()) return;
-
-    navigatePanel(ui->leftTreeView, m_leftModel, path, false);
-    m_leftBackHistory.clear();
-    m_leftForwardHistory.clear();
-    updateDriveInfo(path, true);
-    updateNavigationButtons();
+    m_activePanel = panel;
 }
 
-void MainWindow::onRightDriveChanged(int index)
+FilePanel *MainWindow::activePanel()
 {
-    QString path = ui->rightDriveCombo->itemData(index).toString();
-    if (path.isEmpty()) return;
-
-    navigatePanel(ui->rightTreeView, m_rightModel, path, false);
-    m_rightBackHistory.clear();
-    m_rightForwardHistory.clear();
-    updateDriveInfo(path, false);
-    updateNavigationButtons();
+    return m_activePanel ? m_activePanel : m_leftPanel;
 }
 
-void MainWindow::updateDriveInfo(const QString &path, bool isLeft)
+FilePanel *MainWindow::inactivePanel()
 {
-    QStorageInfo storage(path);
-    QString info = QString("%1 | Всего: %2 | Свободно: %3 | Занято: %4")
-        .arg(storage.displayName().isEmpty() ? path : storage.displayName())
-        .arg(formatSize(storage.bytesTotal()))
-        .arg(formatSize(storage.bytesFree()))
-        .arg(formatSize(storage.bytesTotal() - storage.bytesFree()));
-
-    if (isLeft) {
-        ui->leftDriveInfo->setText(info);
-    } else {
-        ui->rightDriveInfo->setText(info);
-    }
-}
-
-// ============================================================================
-// Выбор файлов
-// ============================================================================
-
-void MainWindow::onLeftSelectionChanged()
-{
-    updateInfoLabel(ui->leftTreeView, ui->leftStatusLabel);
-}
-
-void MainWindow::onRightSelectionChanged()
-{
-    updateInfoLabel(ui->rightTreeView, ui->rightStatusLabel);
-}
-
-void MainWindow::updateInfoLabel(FileTreeView *treeView, QLabel *label)
-{
-    QStringList paths = treeView->getSelectedPaths();
-
-    if (paths.isEmpty()) {
-        label->setText("Нет выбора");
-        return;
-    }
-
-    if (paths.size() == 1) {
-        QFileInfo info(paths.first());
-        QString text;
-        if (info.isDir()) {
-            text = QString("Папка: %1").arg(info.fileName());
-        } else {
-            text = QString("%1 | %2 | %3")
-                .arg(info.fileName())
-                .arg(formatSize(info.size()))
-                .arg(FileUtils::formatDateTime(info.lastModified()));
-        }
-        label->setText(text);
-    } else {
-        qint64 totalSize = 0;
-        for (const QString &path : paths) {
-            QFileInfo info(path);
-            if (info.isFile()) {
-                totalSize += info.size();
-            }
-        }
-        label->setText(QString("Выбрано: %1 | Размер: %2")
-            .arg(paths.size())
-            .arg(formatSize(totalSize)));
-    }
-}
-
-// ============================================================================
-// Вспомогательные методы
-// ============================================================================
-
-QString MainWindow::formatSize(qint64 bytes)
-{
-    return FileUtils::formatSize(bytes);
-}
-
-FileTreeView* MainWindow::getActiveTreeView()
-{
-    if (ui->leftTreeView->hasFocus() || ui->leftPathEdit->hasFocus()) {
-        return ui->leftTreeView;
-    } else if (ui->rightTreeView->hasFocus() || ui->rightPathEdit->hasFocus()) {
-        return ui->rightTreeView;
-    }
-    return ui->leftTreeView;
-}
-
-FileTreeView* MainWindow::getInactiveTreeView()
-{
-    if (ui->leftTreeView->hasFocus() || ui->leftPathEdit->hasFocus()) {
-        return ui->rightTreeView;
-    }
-    return ui->leftTreeView;
-}
-
-QString MainWindow::getOtherPanelPath()
-{
-    FileTreeView *inactiveTree = getInactiveTreeView();
-    return inactiveTree->getRootPath();
-}
-
-QFileSystemModel* MainWindow::getActiveModel()
-{
-    if (ui->leftTreeView->hasFocus() || ui->leftPathEdit->hasFocus()) {
-        return m_leftModel;
-    }
-    return m_rightModel;
-}
-
-QFileSystemModel* MainWindow::getInactiveModel()
-{
-    if (ui->leftTreeView->hasFocus() || ui->leftPathEdit->hasFocus()) {
-        return m_rightModel;
-    }
-    return m_leftModel;
-}
-
-bool MainWindow::isLeftPanel(FileTreeView *treeView)
-{
-    return treeView == ui->leftTreeView;
+    return activePanel() == m_leftPanel ? m_rightPanel : m_leftPanel;
 }
 
 // ============================================================================
 // Навигация
 // ============================================================================
 
-void MainWindow::navigatePanel(FileTreeView *treeView, QFileSystemModel *model,
-                                const QString &path, bool addToHistory)
-{
-    QFileInfo pathInfo(path);
-    if (!pathInfo.exists() || !pathInfo.isDir()) {
-        return;
-    }
-
-    bool left = isLeftPanel(treeView);
-
-    if (addToHistory) {
-        QString currentPath = treeView->getRootPath();
-        if (!currentPath.isEmpty() && currentPath != path) {
-            if (left) {
-                m_leftBackHistory.push(currentPath);
-                m_leftForwardHistory.clear();
-            } else {
-                m_rightBackHistory.push(currentPath);
-                m_rightForwardHistory.clear();
-            }
-        }
-    }
-
-    model->setRootPath(path);
-    QModelIndex rootIndex = model->index(path);
-    treeView->setRootIndex(rootIndex);
-
-    updatePathEdit(left, path);
-    updateNavigationButtons();
-}
-
-void MainWindow::updatePathEdit(bool isLeft, const QString &path)
-{
-    if (isLeft) {
-        ui->leftPathEdit->setText(QDir::toNativeSeparators(path));
-    } else {
-        ui->rightPathEdit->setText(QDir::toNativeSeparators(path));
-    }
-}
-
-void MainWindow::updateNavigationButtons()
-{
-    ui->btnLeftBack->setEnabled(!m_leftBackHistory.isEmpty());
-    ui->btnLeftForward->setEnabled(!m_leftForwardHistory.isEmpty());
-    ui->btnRightBack->setEnabled(!m_rightBackHistory.isEmpty());
-    ui->btnRightForward->setEnabled(!m_rightForwardHistory.isEmpty());
-
-    // Go Up - проверяем наличие родительской папки
-    QString leftRoot = ui->leftTreeView->getRootPath();
-    QDir leftDir(leftRoot);
-    ui->btnLeftUp->setEnabled(!leftRoot.isEmpty() && leftDir.cdUp());
-
-    QString rightRoot = ui->rightTreeView->getRootPath();
-    QDir rightDir(rightRoot);
-    ui->btnRightUp->setEnabled(!rightRoot.isEmpty() && rightDir.cdUp());
-}
-
-void MainWindow::onNavigateToDirectory(const QString &path)
-{
-    FileTreeView *treeView = qobject_cast<FileTreeView*>(sender());
-    if (!treeView) {
-        treeView = getActiveTreeView();
-    }
-
-    QFileSystemModel *model = isLeftPanel(treeView) ? m_leftModel : m_rightModel;
-    navigatePanel(treeView, model, path);
-}
-
 void MainWindow::onGoUp()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QString currentPath = treeView->getRootPath();
-
-    if (currentPath.isEmpty()) return;
-
-    QDir dir(currentPath);
-    if (dir.cdUp()) {
-        QFileSystemModel *model = isLeftPanel(treeView) ? m_leftModel : m_rightModel;
-        navigatePanel(treeView, model, dir.absolutePath());
-    }
+    activePanel()->goUp();
 }
 
 void MainWindow::onGoBack()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    bool left = isLeftPanel(treeView);
-
-    QStack<QString> &backStack = left ? m_leftBackHistory : m_rightBackHistory;
-    QStack<QString> &forwardStack = left ? m_leftForwardHistory : m_rightForwardHistory;
-
-    if (backStack.isEmpty()) return;
-
-    QString currentPath = treeView->getRootPath();
-    if (!currentPath.isEmpty()) {
-        forwardStack.push(currentPath);
-    }
-
-    QString prevPath = backStack.pop();
-    QFileSystemModel *model = left ? m_leftModel : m_rightModel;
-    navigatePanel(treeView, model, prevPath, false);
+    activePanel()->goBack();
 }
 
 void MainWindow::onGoForward()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    bool left = isLeftPanel(treeView);
-
-    QStack<QString> &backStack = left ? m_leftBackHistory : m_rightBackHistory;
-    QStack<QString> &forwardStack = left ? m_leftForwardHistory : m_rightForwardHistory;
-
-    if (forwardStack.isEmpty()) return;
-
-    QString currentPath = treeView->getRootPath();
-    if (!currentPath.isEmpty()) {
-        backStack.push(currentPath);
-    }
-
-    QString nextPath = forwardStack.pop();
-    QFileSystemModel *model = left ? m_leftModel : m_rightModel;
-    navigatePanel(treeView, model, nextPath, false);
-}
-
-void MainWindow::onLeftPathEditReturnPressed()
-{
-    QString path = ui->leftPathEdit->text().trimmed();
-    path = QDir::fromNativeSeparators(path);
-
-    QFileInfo info(path);
-    if (info.exists() && info.isDir()) {
-        ui->leftTreeView->setFocus();
-        navigatePanel(ui->leftTreeView, m_leftModel, path);
-    } else {
-        QMessageBox::warning(this, "Ошибка",
-            "Путь не существует или не является папкой:\n" + path);
-        updatePathEdit(true, ui->leftTreeView->getRootPath());
-    }
-}
-
-void MainWindow::onRightPathEditReturnPressed()
-{
-    QString path = ui->rightPathEdit->text().trimmed();
-    path = QDir::fromNativeSeparators(path);
-
-    QFileInfo info(path);
-    if (info.exists() && info.isDir()) {
-        ui->rightTreeView->setFocus();
-        navigatePanel(ui->rightTreeView, m_rightModel, path);
-    } else {
-        QMessageBox::warning(this, "Ошибка",
-            "Путь не существует или не является папкой:\n" + path);
-        updatePathEdit(false, ui->rightTreeView->getRootPath());
-    }
+    activePanel()->goForward();
 }
 
 // ============================================================================
@@ -577,13 +183,12 @@ void MainWindow::onFilesDropped(const QStringList &sources, const QString &desti
 }
 
 // ============================================================================
-// Файловые операции -- Буфер обмена (ИСПРАВЛЕНО: вставка в другую панель)
+// Файловые операции -- Буфер обмена (вставка в другую панель)
 // ============================================================================
 
 void MainWindow::onCopyRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    m_clipboardPaths = treeView->getSelectedPaths();
+    m_clipboardPaths = activePanel()->selectedPaths();
     m_clipboardIsCut = false;
 
     if (!m_clipboardPaths.isEmpty()) {
@@ -594,8 +199,7 @@ void MainWindow::onCopyRequested()
 
 void MainWindow::onCutRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    m_clipboardPaths = treeView->getSelectedPaths();
+    m_clipboardPaths = activePanel()->selectedPaths();
     m_clipboardIsCut = true;
 
     if (!m_clipboardPaths.isEmpty()) {
@@ -611,10 +215,9 @@ void MainWindow::onPasteRequested()
         return;
     }
 
-    // Определяем путь назначения: используем другую панель
-    QString destination = getOtherPanelPath();
+    // Вставляем в другую панель
+    QString destination = inactivePanel()->currentPath();
 
-    // Если другая панель не содержит валидный путь, спрашиваем пользователя
     if (destination.isEmpty()) {
         destination = QFileDialog::getExistingDirectory(this,
             "Выберите папку назначения",
@@ -629,7 +232,6 @@ void MainWindow::onPasteRequested()
         return;
     }
 
-    // Проверяем, что не копируем файл в тот же каталог
     bool allSameDir = true;
     for (const QString &path : m_clipboardPaths) {
         QFileInfo info(path);
@@ -640,18 +242,15 @@ void MainWindow::onPasteRequested()
     }
 
     if (allSameDir && !m_clipboardIsCut) {
-        // Все файлы из того же каталога — спросить пользователя куда копировать
         destination = QFileDialog::getExistingDirectory(this,
             "Файлы уже находятся в этой папке. Выберите другую папку назначения:",
             destination);
         if (destination.isEmpty()) return;
     }
 
-    // Подтверждение операции
     QString sourceInfo;
     if (m_clipboardPaths.size() == 1) {
-        QFileInfo info(m_clipboardPaths.first());
-        sourceInfo = info.fileName();
+        sourceInfo = QFileInfo(m_clipboardPaths.first()).fileName();
     } else {
         sourceInfo = QString("%1 элементов").arg(m_clipboardPaths.size());
     }
@@ -679,8 +278,7 @@ void MainWindow::onPasteRequested()
 
 void MainWindow::onDeleteRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QStringList paths = treeView->getSelectedPaths();
+    QStringList paths = activePanel()->selectedPaths();
 
     if (paths.isEmpty()) {
         return;
@@ -688,8 +286,8 @@ void MainWindow::onDeleteRequested()
 
     QString message;
     if (paths.size() == 1) {
-        QFileInfo info(paths.first());
-        message = QString("Вы уверены, что хотите удалить:\n%1?").arg(info.fileName());
+        message = QString("Вы уверены, что хотите удалить:\n%1?")
+                      .arg(QFileInfo(paths.first()).fileName());
     } else {
         message = QString("Вы уверены, что хотите удалить %1 элементов?").arg(paths.size());
     }
@@ -704,8 +302,7 @@ void MainWindow::onDeleteRequested()
 
 void MainWindow::onRenameRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QStringList paths = treeView->getSelectedPaths();
+    QStringList paths = activePanel()->selectedPaths();
 
     if (paths.size() != 1) {
         QMessageBox::information(this, "Информация",
@@ -747,8 +344,7 @@ void MainWindow::onRenameRequested()
 
 void MainWindow::onNewFolderRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QString currentPath = treeView->getRootPath();
+    QString currentPath = activePanel()->currentPath();
 
     if (currentPath.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Не выбрана папка");
@@ -787,8 +383,7 @@ void MainWindow::onNewFolderRequested()
 
 void MainWindow::onPropertiesRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QStringList paths = treeView->getSelectedPaths();
+    QStringList paths = activePanel()->selectedPaths();
 
     if (paths.isEmpty()) {
         return;
@@ -807,8 +402,8 @@ void MainWindow::onPropertiesRequested()
 
 void MainWindow::onOpenRequested()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QStringList paths = treeView->getSelectedPaths();
+    FilePanel *panel = activePanel();
+    QStringList paths = panel->selectedPaths();
 
     if (paths.isEmpty()) {
         return;
@@ -817,10 +412,8 @@ void MainWindow::onOpenRequested()
     for (const QString &path : paths) {
         QFileInfo info(path);
         if (info.isDir()) {
-            // Открыть директорию = перейти в нее
-            QFileSystemModel *model = isLeftPanel(treeView) ? m_leftModel : m_rightModel;
-            navigatePanel(treeView, model, path);
-            return;  // Навигация только в первую директорию
+            panel->navigateTo(path);
+            return;
         } else if (info.isFile()) {
             if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path))) {
                 QMessageBox::warning(this, "Ошибка",
@@ -830,328 +423,400 @@ void MainWindow::onOpenRequested()
     }
 }
 
+void MainWindow::onViewRequested()
+{
+    FilePanel *panel = activePanel();
+    QStringList paths = panel->selectedPaths();
+
+    if (paths.isEmpty()) {
+        return;
+    }
+
+    if (paths.size() != 1) {
+        QMessageBox::information(this, "Информация",
+            "Выберите один файл для просмотра");
+        return;
+    }
+
+    QFileInfo info(paths.first());
+    if (info.isDir()) {
+        panel->navigateTo(paths.first());
+        return;
+    }
+
+    FileViewer *viewer = new FileViewer(paths.first(), this);
+    viewer->show();
+}
+
 // ============================================================================
 // Действия меню
 // ============================================================================
 
 void MainWindow::onRefresh()
 {
-    QString leftPath = m_leftModel->rootPath();
-    QString rightPath = m_rightModel->rootPath();
-
-    m_leftModel->setRootPath("");
-    m_leftModel->setRootPath(leftPath);
-
-    m_rightModel->setRootPath("");
-    m_rightModel->setRootPath(rightPath);
-
+    m_leftPanel->refresh();
+    m_rightPanel->refresh();
     statusBar()->showMessage("Обновлено", 2000);
 }
 
 void MainWindow::onToggleHiddenFiles()
 {
-    QDir::Filters currentFilters = m_leftModel->filter();
-
-    if (currentFilters & QDir::Hidden) {
-        m_leftModel->setFilter(currentFilters & ~QDir::Hidden);
-        m_rightModel->setFilter(currentFilters & ~QDir::Hidden);
-        ui->actionToggleHidden->setChecked(false);
-        statusBar()->showMessage("Скрытые файлы: ВЫКЛ", 2000);
-    } else {
-        m_leftModel->setFilter(currentFilters | QDir::Hidden);
-        m_rightModel->setFilter(currentFilters | QDir::Hidden);
-        ui->actionToggleHidden->setChecked(true);
-        statusBar()->showMessage("Скрытые файлы: ВКЛ", 2000);
-    }
+    bool show = ui->actionToggleHidden->isChecked();
+    m_leftPanel->setShowHidden(show);
+    m_rightPanel->setShowHidden(show);
+    statusBar()->showMessage(show ? "Скрытые файлы: ВКЛ" : "Скрытые файлы: ВЫКЛ", 2000);
 }
 
 void MainWindow::onAbout()
 {
     QMessageBox::about(this, "О программе",
         "<h2>Файловый менеджер</h2>"
-        "<p>Версия 2.0</p>"
-        "<p>Современный двухпанельный файловый менеджер на Qt.</p>"
+        "<p>Версия 3.0</p>"
+        "<p>Двухпанельный файловый менеджер на Qt.</p>"
         "<h3>Возможности:</h3>"
         "<ul>"
-        "<li>Двухпанельный интерфейс</li>"
-        "<li>Навигация по каталогам (двойной клик, Enter, адресная строка)</li>"
-        "<li>Назад/Вперед/Вверх навигация с историей</li>"
-        "<li>Поддержка drag & drop</li>"
-        "<li>Копирование, перемещение, удаление с индикацией прогресса</li>"
-        "<li>Диалог разрешения конфликтов</li>"
-        "<li>Горячие клавиши</li>"
-        "<li>Свойства файлов</li>"
-        "<li>Синхронизация панелей</li>"
+        "<li>Двухпанельный интерфейс с вкладками (Ctrl+T / Ctrl+W)</li>"
+        "<li>Быстрый просмотр файлов (F3): текст, изображения, hex</li>"
+        "<li>Поиск файлов по маске (Ctrl+F)</li>"
+        "<li>Упаковка и распаковка ZIP-архивов (Alt+F5 / Alt+F9)</li>"
+        "<li>Фоновые операции копирования/перемещения/удаления</li>"
+        "<li>Сортировка по колонкам, быстрый фильтр по имени</li>"
+        "<li>Навигация с историей, drag &amp; drop</li>"
+        "<li>Диалог разрешения конфликтов при совпадении имён</li>"
         "</ul>"
-        "<p>&copy; 2025</p>");
+        "<p>Исходный код: <a href=\"https://github.com/den0011/FileManager\">github.com/den0011/FileManager</a></p>"
+        "<p>&copy; 2026</p>");
 }
 
 void MainWindow::onSelectAll()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    treeView->selectAll();
+    FileTreeView *view = activePanel()->currentView();
+    if (view) {
+        view->selectAll();
+    }
 }
 
 void MainWindow::onInvertSelection()
 {
-    FileTreeView *treeView = getActiveTreeView();
-    QItemSelectionModel *selectionModel = treeView->selectionModel();
+    FileTreeView *view = activePanel()->currentView();
+    if (!view) {
+        return;
+    }
 
-    QModelIndex rootIndex = treeView->rootIndex();
-    int rowCount = treeView->model()->rowCount(rootIndex);
+    QItemSelectionModel *selectionModel = view->selectionModel();
+    QModelIndex rootIndex = view->rootIndex();
+    int rowCount = view->model()->rowCount(rootIndex);
 
     for (int row = 0; row < rowCount; row++) {
-        QModelIndex index = treeView->model()->index(row, 0, rootIndex);
+        QModelIndex index = view->model()->index(row, 0, rootIndex);
         selectionModel->select(index, QItemSelectionModel::Toggle | QItemSelectionModel::Rows);
     }
 }
 
+void MainWindow::onSearch()
+{
+    SearchDialog *dialog = new SearchDialog(activePanel()->currentPath(), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &SearchDialog::goToFile, this, [this](const QString &path) {
+        activePanel()->selectFile(path);
+    });
+    dialog->show();
+}
+
+void MainWindow::onNewTab()
+{
+    activePanel()->newTab();
+}
+
+void MainWindow::onCloseTab()
+{
+    activePanel()->closeCurrentTab();
+}
+
 // ============================================================================
-// Панели
+// Архивация (через системный tar, Windows 10+)
 // ============================================================================
 
-void MainWindow::onCopyToOtherPanel()
+bool MainWindow::isTarAvailable()
 {
-    FileTreeView *sourceTree = getActiveTreeView();
-    QStringList sources = sourceTree->getSelectedPaths();
+    static int available = -1;
+    if (available < 0) {
+        available = QStandardPaths::findExecutable("tar").isEmpty() ? 0 : 1;
+    }
+    return available == 1;
+}
+
+void MainWindow::runTarCommand(const QStringList &args, const QString &description)
+{
+    QProcess *process = new QProcess(this);
+
+    QProgressDialog *progress = new QProgressDialog(description, "Отмена", 0, 0, this);
+    progress->setWindowTitle(description);
+    progress->setWindowModality(Qt::NonModal);
+    progress->setMinimumDuration(0);
+    progress->setMinimumWidth(350);
+    progress->setAttribute(Qt::WA_DeleteOnClose);
+
+    connect(progress, &QProgressDialog::canceled, process, [process]() {
+        process->kill();
+    });
+
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, process, progress, description](int exitCode, QProcess::ExitStatus status) {
+        progress->close();
+        if (status == QProcess::NormalExit && exitCode == 0) {
+            statusBar()->showMessage(description + ": готово", 5000);
+            m_leftPanel->refresh();
+            m_rightPanel->refresh();
+        } else if (status != QProcess::CrashExit) {
+            QMessageBox::warning(this, "Архивация",
+                description + " завершилась с ошибкой:\n" +
+                QString::fromLocal8Bit(process->readAllStandardError()));
+        }
+        process->deleteLater();
+    });
+
+    process->start("tar", args);
+    if (!process->waitForStarted(3000)) {
+        QMessageBox::warning(this, "Архивация", "Не удалось запустить tar");
+        progress->close();
+        process->deleteLater();
+        return;
+    }
+    progress->show();
+}
+
+void MainWindow::onPackToZip()
+{
+    FilePanel *panel = activePanel();
+    QStringList sources = panel->selectedPaths();
 
     if (sources.isEmpty()) {
         QMessageBox::information(this, "Информация", "Нет выбранных элементов");
         return;
     }
 
-    // Предлагаем путь другой панели как значение по умолчанию
-    QString defaultDest = getOtherPanelPath();
-    if (defaultDest.isEmpty()) {
-        defaultDest = sourceTree->getRootPath();
-    }
-
-    // Диалог выбора папки назначения
-    QString destination = QFileDialog::getExistingDirectory(this,
-        "Копировать в папку:", defaultDest);
-
-    if (destination.isEmpty()) {
-        return; // Пользователь отменил
-    }
-
-    QFileInfo destInfo(destination);
-    if (!destInfo.exists() || !destInfo.isDir()) {
-        QMessageBox::warning(this, "Ошибка",
-            "Папка назначения не существует:\n" + destination);
+    if (!isTarAvailable()) {
+        QMessageBox::warning(this, "Архивация",
+            "Утилита tar не найдена в системе.\n"
+            "Для работы с архивами требуется Windows 10 (1803) или новее.");
         return;
     }
 
-    if (!destInfo.isWritable()) {
-        QMessageBox::warning(this, "Ошибка",
-            "Нет прав на запись в папку назначения:\n" + destination);
+    QString parentDir = QFileInfo(sources.first()).absolutePath();
+    QString defaultName = parentDir + QDir::separator()
+                        + QFileInfo(sources.first()).completeBaseName() + ".zip";
+
+    QString outFile = QFileDialog::getSaveFileName(this,
+        "Упаковать в ZIP", defaultName, "Архивы ZIP (*.zip)");
+    if (outFile.isEmpty()) {
         return;
     }
 
-    // Проверка: не копируем ли в ту же папку
+    QStringList args;
+    args << "-a" << "-cf" << outFile << "-C" << parentDir;
     for (const QString &source : sources) {
-        QFileInfo srcInfo(source);
-        if (srcInfo.absolutePath() == QDir(destination).absolutePath()) {
-            QMessageBox::warning(this, "Ошибка",
-                "Нельзя копировать файл в ту же папку, где он находится:\n" + srcInfo.fileName());
-            return;
-        }
-        if (FileUtils::isAncestor(source, destination)) {
-            QMessageBox::warning(this, "Ошибка",
-                "Нельзя копировать папку в саму себя:\n" + srcInfo.fileName());
-            return;
-        }
+        args << QFileInfo(source).fileName();
     }
 
-    // Подтверждение
-    QString sourceInfo;
-    if (sources.size() == 1) {
-        sourceInfo = QFileInfo(sources.first()).fileName();
-    } else {
-        sourceInfo = QString("%1 элементов").arg(sources.size());
-    }
-
-    QString message = QString("Копировать:\n%1\n\nв папку:\n%2?")
-        .arg(sourceInfo, QDir::toNativeSeparators(destination));
-
-    int ret = QMessageBox::question(this, "Подтверждение копирования", message,
-                                    QMessageBox::Yes | QMessageBox::No);
-    if (ret != QMessageBox::Yes) {
-        return;
-    }
-
-    startCopyOperation(sources, destination);
+    runTarCommand(args, QString("Упаковка в %1").arg(QFileInfo(outFile).fileName()));
 }
 
-void MainWindow::onMoveToOtherPanel()
+void MainWindow::onExtractArchive()
 {
-    FileTreeView *sourceTree = getActiveTreeView();
-    QStringList sources = sourceTree->getSelectedPaths();
+    FilePanel *panel = activePanel();
+    QStringList sources = panel->selectedPaths();
 
-    if (sources.isEmpty()) {
-        QMessageBox::information(this, "Информация", "Нет выбранных элементов");
+    static const QStringList archiveExtensions = {
+        "zip", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz"
+    };
+
+    QStringList archives;
+    for (const QString &path : sources) {
+        if (archiveExtensions.contains(QFileInfo(path).suffix().toLower())) {
+            archives.append(path);
+        }
+    }
+
+    if (archives.isEmpty()) {
+        QMessageBox::information(this, "Информация",
+            "Выберите файлы архивов (zip, tar, tar.gz и т.п.)");
         return;
     }
 
-    // Предлагаем путь другой панели как значение по умолчанию
-    QString defaultDest = getOtherPanelPath();
-    if (defaultDest.isEmpty()) {
-        defaultDest = sourceTree->getRootPath();
+    if (!isTarAvailable()) {
+        QMessageBox::warning(this, "Архивация",
+            "Утилита tar не найдена в системе.\n"
+            "Для работы с архивами требуется Windows 10 (1803) или новее.");
+        return;
     }
 
-    // Диалог выбора папки назначения
     QString destination = QFileDialog::getExistingDirectory(this,
-        "Переместить в папку:", defaultDest);
-
+        "Распаковать в папку:", inactivePanel()->currentPath());
     if (destination.isEmpty()) {
-        return; // Пользователь отменил
-    }
-
-    QFileInfo destInfo(destination);
-    if (!destInfo.exists() || !destInfo.isDir()) {
-        QMessageBox::warning(this, "Ошибка",
-            "Папка назначения не существует:\n" + destination);
         return;
     }
 
-    if (!destInfo.isWritable()) {
-        QMessageBox::warning(this, "Ошибка",
-            "Нет прав на запись в папку назначения:\n" + destination);
-        return;
+    for (const QString &archive : archives) {
+        QStringList args;
+        args << "-xf" << archive << "-C" << destination;
+        runTarCommand(args, QString("Распаковка %1").arg(QFileInfo(archive).fileName()));
     }
-
-    // Проверка: не перемещаем ли в ту же папку или в саму себя
-    for (const QString &source : sources) {
-        QFileInfo srcInfo(source);
-        if (srcInfo.absolutePath() == QDir(destination).absolutePath()) {
-            QMessageBox::warning(this, "Ошибка",
-                "Файл уже находится в этой папке:\n" + srcInfo.fileName());
-            return;
-        }
-        if (FileUtils::isAncestor(source, destination)) {
-            QMessageBox::warning(this, "Ошибка",
-                "Нельзя переместить папку в саму себя:\n" + srcInfo.fileName());
-            return;
-        }
-    }
-
-    // Подтверждение
-    QString sourceInfo;
-    if (sources.size() == 1) {
-        sourceInfo = QFileInfo(sources.first()).fileName();
-    } else {
-        sourceInfo = QString("%1 элементов").arg(sources.size());
-    }
-
-    QString message = QString("Переместить:\n%1\n\nв папку:\n%2?")
-        .arg(sourceInfo, QDir::toNativeSeparators(destination));
-
-    int ret = QMessageBox::question(this, "Подтверждение перемещения", message,
-                                    QMessageBox::Yes | QMessageBox::No);
-    if (ret != QMessageBox::Yes) {
-        return;
-    }
-
-    startMoveOperation(sources, destination);
 }
+
+// ============================================================================
+// Панели: обмен и синхронизация
+// ============================================================================
 
 void MainWindow::onSwapPanels()
 {
-    // Получаем текущие пути
-    QString leftPath = ui->leftTreeView->getRootPath();
-    QString rightPath = ui->rightTreeView->getRootPath();
+    QString leftPath = m_leftPanel->currentPath();
+    QString rightPath = m_rightPanel->currentPath();
 
-    // Меняем местами через навигацию
-    navigatePanel(ui->leftTreeView, m_leftModel, rightPath, false);
-    navigatePanel(ui->rightTreeView, m_rightModel, leftPath, false);
+    if (!rightPath.isEmpty()) {
+        m_leftPanel->navigateTo(rightPath, false);
+    }
+    if (!leftPath.isEmpty()) {
+        m_rightPanel->navigateTo(leftPath, false);
+    }
 
-    // Обновляем комбо-боксы дисков
-    int leftIndex = ui->leftDriveCombo->findData(rightPath);
-    int rightIndex = ui->rightDriveCombo->findData(leftPath);
-
-    // Блокируем сигналы чтобы не вызвать повторную навигацию
-    ui->leftDriveCombo->blockSignals(true);
-    ui->rightDriveCombo->blockSignals(true);
-
-    if (leftIndex >= 0) ui->leftDriveCombo->setCurrentIndex(leftIndex);
-    if (rightIndex >= 0) ui->rightDriveCombo->setCurrentIndex(rightIndex);
-
-    ui->leftDriveCombo->blockSignals(false);
-    ui->rightDriveCombo->blockSignals(false);
-
-    // Обменяем историю
-    QStack<QString> tmpBack = m_leftBackHistory;
-    QStack<QString> tmpForward = m_leftForwardHistory;
-    m_leftBackHistory = m_rightBackHistory;
-    m_leftForwardHistory = m_rightForwardHistory;
-    m_rightBackHistory = tmpBack;
-    m_rightForwardHistory = tmpForward;
-
-    updateDriveInfo(rightPath, true);
-    updateDriveInfo(leftPath, false);
-    updateNavigationButtons();
+    m_leftPanel->syncDriveComboToPath();
+    m_rightPanel->syncDriveComboToPath();
 
     statusBar()->showMessage("Панели поменяны местами", 2000);
 }
 
 void MainWindow::onSyncPanels()
 {
-    FileTreeView *sourceTree = getActiveTreeView();
-    FileTreeView *targetTree = getInactiveTreeView();
-
-    QString sourcePath = sourceTree->getRootPath();
+    QString sourcePath = activePanel()->currentPath();
 
     if (sourcePath.isEmpty()) {
         QMessageBox::warning(this, "Ошибка", "Не выбрана папка для синхронизации");
         return;
     }
 
-    QFileSystemModel *targetModel = getInactiveModel();
-    bool targetIsLeft = isLeftPanel(targetTree);
-
-    // Устанавливаем путь
-    navigatePanel(targetTree, targetModel, sourcePath, false);
-
-    // Обновляем комбо-бокс диска
-    QComboBox *targetCombo = targetIsLeft ? ui->leftDriveCombo : ui->rightDriveCombo;
-
-    targetCombo->blockSignals(true);
-    for (int i = 0; i < targetCombo->count(); ++i) {
-        QString comboPath = targetCombo->itemData(i).toString();
-        if (sourcePath.startsWith(comboPath)) {
-            targetCombo->setCurrentIndex(i);
-            break;
-        }
-    }
-    targetCombo->blockSignals(false);
-
-    updateDriveInfo(sourcePath, targetIsLeft);
+    inactivePanel()->navigateTo(sourcePath, false);
+    inactivePanel()->syncDriveComboToPath();
 
     statusBar()->showMessage("Панели синхронизированы", 2000);
 }
 
 // ============================================================================
-// Запуск операций с прогрессом
+// Копирование/перемещение в выбранную папку (F5/F6)
 // ============================================================================
 
-void MainWindow::startCopyOperation(const QStringList &sources, const QString &destination)
+void MainWindow::transferToFolder(const QStringList &sources, bool move)
 {
-    // Формируем информационное сообщение откуда-куда
+    if (sources.isEmpty()) {
+        QMessageBox::information(this, "Информация", "Нет выбранных элементов");
+        return;
+    }
+
+    QString verb = move ? "Переместить" : "Копировать";
+
+    QString defaultDest = inactivePanel()->currentPath();
+    if (defaultDest.isEmpty()) {
+        defaultDest = activePanel()->currentPath();
+    }
+
+    QString destination = QFileDialog::getExistingDirectory(this,
+        verb + " в папку:", defaultDest);
+    if (destination.isEmpty()) {
+        return;
+    }
+
+    QFileInfo destInfo(destination);
+    if (!destInfo.exists() || !destInfo.isDir()) {
+        QMessageBox::warning(this, "Ошибка",
+            "Папка назначения не существует:\n" + destination);
+        return;
+    }
+
+    if (!destInfo.isWritable()) {
+        QMessageBox::warning(this, "Ошибка",
+            "Нет прав на запись в папку назначения:\n" + destination);
+        return;
+    }
+
+    for (const QString &source : sources) {
+        QFileInfo srcInfo(source);
+        if (srcInfo.absolutePath() == QDir(destination).absolutePath()) {
+            QMessageBox::warning(this, "Ошибка",
+                QString("Нельзя %1 файл в ту же папку, где он находится:\n%2")
+                    .arg(move ? "переместить" : "копировать", srcInfo.fileName()));
+            return;
+        }
+        if (FileUtils::isAncestor(source, destination)) {
+            QMessageBox::warning(this, "Ошибка",
+                "Нельзя перенести папку в саму себя:\n" + srcInfo.fileName());
+            return;
+        }
+    }
+
     QString sourceInfo;
     if (sources.size() == 1) {
-        QFileInfo info(sources.first());
-        sourceInfo = info.fileName();
+        sourceInfo = QFileInfo(sources.first()).fileName();
     } else {
         sourceInfo = QString("%1 элементов").arg(sources.size());
     }
 
-    QFileInfo destInfo(destination);
-    QString destName = destInfo.fileName().isEmpty() ? destination : destInfo.fileName();
-    QString title = QString("Копирование: %1 -> %2").arg(sourceInfo, destName);
+    QString message = QString("%1:\n%2\n\nв папку:\n%3?")
+        .arg(verb, sourceInfo, QDir::toNativeSeparators(destination));
 
-    CopyOperation *operation = new CopyOperation(sources, destination, ConflictResolution::Rename);
+    int ret = QMessageBox::question(this, "Подтверждение", message,
+                                    QMessageBox::Yes | QMessageBox::No);
+    if (ret != QMessageBox::Yes) {
+        return;
+    }
+
+    if (move) {
+        startMoveOperation(sources, destination);
+    } else {
+        startCopyOperation(sources, destination);
+    }
+}
+
+void MainWindow::onCopyToOtherPanel()
+{
+    transferToFolder(activePanel()->selectedPaths(), false);
+}
+
+void MainWindow::onMoveToOtherPanel()
+{
+    transferToFolder(activePanel()->selectedPaths(), true);
+}
+
+// ============================================================================
+// Диалог конфликтов (вызывается из рабочего потока блокирующе)
+// ============================================================================
+
+void MainWindow::onConflictDetected(const QString &sourcePath, const QString &destinationPath)
+{
+    FileOperation *operation = qobject_cast<FileOperation*>(sender());
+    if (!operation) {
+        return;
+    }
+
+    ConflictDialog dialog(sourcePath, destinationPath, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        operation->applyConflictResolution(dialog.resolution(), dialog.applyToAll());
+    } else {
+        // Отмена диалога — пропускаем этот файл
+        operation->applyConflictResolution(ConflictResolution::Skip, false);
+    }
+}
+
+// ============================================================================
+// Запуск фоновых операций
+// ============================================================================
+
+void MainWindow::runOperation(FileOperation *operation, const QString &title)
+{
     FileOperationWorker *worker = new FileOperationWorker(operation);
 
     OperationProgressDialog *dialog = new OperationProgressDialog(title, this);
+    dialog->setModal(false);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
 
     connect(worker, &FileOperationWorker::progressChanged,
             dialog, &OperationProgressDialog::setOverallProgress);
@@ -1171,25 +836,48 @@ void MainWindow::startCopyOperation(const QStringList &sources, const QString &d
     connect(dialog, &OperationProgressDialog::resumed,
             worker, &FileOperationWorker::resume);
 
+    // Диалог конфликтов: блокирующий вызов в GUI-поток из рабочего потока
+    connect(operation, &FileOperation::conflictDetected,
+            this, &MainWindow::onConflictDetected,
+            Qt::BlockingQueuedConnection);
+
     connect(worker, &FileOperationWorker::finished,
-            [worker]() {
+            this, [this, worker](bool success, const QString &message) {
+                statusBar()->showMessage(message, 5000);
+                if (success) {
+                    m_leftPanel->refresh();
+                    m_rightPanel->refresh();
+                }
                 worker->quit();
                 worker->wait();
                 worker->deleteLater();
             });
 
     worker->start();
-    dialog->exec();
-    delete dialog;
+    dialog->show();
+}
+
+void MainWindow::startCopyOperation(const QStringList &sources, const QString &destination)
+{
+    QString sourceInfo;
+    if (sources.size() == 1) {
+        sourceInfo = QFileInfo(sources.first()).fileName();
+    } else {
+        sourceInfo = QString("%1 элементов").arg(sources.size());
+    }
+
+    QFileInfo destInfo(destination);
+    QString destName = destInfo.fileName().isEmpty() ? destination : destInfo.fileName();
+    QString title = QString("Копирование: %1 -> %2").arg(sourceInfo, destName);
+
+    runOperation(new CopyOperation(sources, destination, ConflictResolution::Ask), title);
 }
 
 void MainWindow::startMoveOperation(const QStringList &sources, const QString &destination)
 {
-    // Формируем информационное сообщение откуда-куда
     QString sourceInfo;
     if (sources.size() == 1) {
-        QFileInfo info(sources.first());
-        sourceInfo = info.fileName();
+        sourceInfo = QFileInfo(sources.first()).fileName();
     } else {
         sourceInfo = QString("%1 элементов").arg(sources.size());
     }
@@ -1198,66 +886,10 @@ void MainWindow::startMoveOperation(const QStringList &sources, const QString &d
     QString destName = destInfo.fileName().isEmpty() ? destination : destInfo.fileName();
     QString title = QString("Перемещение: %1 -> %2").arg(sourceInfo, destName);
 
-    MoveOperation *operation = new MoveOperation(sources, destination, ConflictResolution::Rename);
-    FileOperationWorker *worker = new FileOperationWorker(operation);
-
-    OperationProgressDialog *dialog = new OperationProgressDialog(title, this);
-
-    connect(worker, &FileOperationWorker::progressChanged,
-            dialog, &OperationProgressDialog::setOverallProgress);
-    connect(worker, &FileOperationWorker::currentFileChanged,
-            dialog, &OperationProgressDialog::setCurrentFile);
-    connect(worker, &FileOperationWorker::statusChanged,
-            dialog, &OperationProgressDialog::setStatus);
-    connect(worker, &FileOperationWorker::finished,
-            dialog, &OperationProgressDialog::onOperationFinished);
-
-    connect(dialog, &OperationProgressDialog::cancelled,
-            worker, &FileOperationWorker::cancel);
-    connect(dialog, &OperationProgressDialog::paused,
-            worker, &FileOperationWorker::pause);
-    connect(dialog, &OperationProgressDialog::resumed,
-            worker, &FileOperationWorker::resume);
-
-    connect(worker, &FileOperationWorker::finished,
-            [worker]() {
-                worker->quit();
-                worker->wait();
-                worker->deleteLater();
-            });
-
-    worker->start();
-    dialog->exec();
-    delete dialog;
+    runOperation(new MoveOperation(sources, destination, ConflictResolution::Ask), title);
 }
 
 void MainWindow::startDeleteOperation(const QStringList &paths)
 {
-    DeleteOperation *operation = new DeleteOperation(paths);
-    FileOperationWorker *worker = new FileOperationWorker(operation);
-
-    OperationProgressDialog *dialog = new OperationProgressDialog("Удаление файлов", this);
-
-    connect(worker, &FileOperationWorker::progressChanged,
-            dialog, &OperationProgressDialog::setOverallProgress);
-    connect(worker, &FileOperationWorker::currentFileChanged,
-            dialog, &OperationProgressDialog::setCurrentFile);
-    connect(worker, &FileOperationWorker::statusChanged,
-            dialog, &OperationProgressDialog::setStatus);
-    connect(worker, &FileOperationWorker::finished,
-            dialog, &OperationProgressDialog::onOperationFinished);
-
-    connect(dialog, &OperationProgressDialog::cancelled,
-            worker, &FileOperationWorker::cancel);
-
-    connect(worker, &FileOperationWorker::finished,
-            [worker]() {
-                worker->quit();
-                worker->wait();
-                worker->deleteLater();
-            });
-
-    worker->start();
-    dialog->exec();
-    delete dialog;
+    runOperation(new DeleteOperation(paths), "Удаление файлов");
 }

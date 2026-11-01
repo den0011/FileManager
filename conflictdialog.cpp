@@ -75,6 +75,11 @@ ConflictDialog::ConflictDialog(const QString &sourcePath, const QString &destPat
     connect(overwriteButton, &QPushButton::clicked, this, &ConflictDialog::onOverwrite);
     buttonLayout->addWidget(overwriteButton);
 
+    QPushButton *cancelButton = new QPushButton("Отмена");
+    cancelButton->setMinimumWidth(100);
+    connect(cancelButton, &QPushButton::clicked, this, &QDialog::reject);
+    buttonLayout->addWidget(cancelButton);
+
     mainLayout->addLayout(buttonLayout);
 }
 

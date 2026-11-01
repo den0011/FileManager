@@ -6,6 +6,7 @@ OperationProgressDialog::OperationProgressDialog(const QString &operationType, Q
     : QDialog(parent)
     , m_operationType(operationType)
     , m_isPaused(false)
+    , m_finished(false)
     , m_totalBytes(0)
     , m_processedBytes(0)
     , m_currentSpeed(0)
@@ -195,8 +196,19 @@ void OperationProgressDialog::onCancelClicked()
     }
 }
 
+void OperationProgressDialog::reject()
+{
+    // Закрытие окна во время выполнения операции = отмена
+    if (!m_finished) {
+        onCancelClicked();
+        return;
+    }
+    QDialog::reject();
+}
+
 void OperationProgressDialog::onOperationFinished(bool success, const QString &message)
 {
+    m_finished = true;
     m_updateTimer->stop();
 
     if (success) {

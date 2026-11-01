@@ -2,25 +2,23 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
-#include <QFileSystemModel>
-#include <QComboBox>
-#include <QLabel>
-#include <QLineEdit>
 #include <QClipboard>
-#include <QShortcut>
 #include <QMessageBox>
 #include <QInputDialog>
-#include <QStorageInfo>
-#include <QDesktopServices>
 #include <QMenu>
-#include <QStack>
 #include <QFileDialog>
+#include <QDesktopServices>
+#include <QProcess>
+#include <QProgressDialog>
+#include <QStandardPaths>
 
-#include "filetreeview.h"
+#include "filepanel.h"
 #include "operationprogressdialog.h"
 #include "filepropertydialog.h"
 #include "fileoperations.h"
 #include "conflictdialog.h"
+#include "searchdialog.h"
+#include "fileviewer.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -35,13 +33,7 @@ public:
     ~MainWindow();
 
 private slots:
-    // Выбор дисков
-    void onLeftDriveChanged(int index);
-    void onRightDriveChanged(int index);
-
-    // Изменение выбора
-    void onLeftSelectionChanged();
-    void onRightSelectionChanged();
+    void onPanelActivated(FilePanel *panel);
 
     // Файловые операции
     void onFilesDropped(const QStringList &sources, const QString &destination, Qt::DropAction action);
@@ -53,14 +45,7 @@ private slots:
     void onNewFolderRequested();
     void onPropertiesRequested();
     void onOpenRequested();
-
-    // Навигация
-    void onNavigateToDirectory(const QString &path);
-    void onGoUp();
-    void onGoBack();
-    void onGoForward();
-    void onLeftPathEditReturnPressed();
-    void onRightPathEditReturnPressed();
+    void onViewRequested();
 
     // Действия меню
     void onRefresh();
@@ -68,6 +53,16 @@ private slots:
     void onAbout();
     void onSelectAll();
     void onInvertSelection();
+    void onSearch();
+    void onNewTab();
+    void onCloseTab();
+    void onPackToZip();
+    void onExtractArchive();
+
+    // Навигация
+    void onGoUp();
+    void onGoBack();
+    void onGoForward();
 
     // Действия панели инструментов
     void onCopyToOtherPanel();
@@ -75,51 +70,40 @@ private slots:
     void onSwapPanels();
     void onSyncPanels();
 
+    // Диалог конфликтов из рабочего потока (BlockingQueuedConnection)
+    void onConflictDetected(const QString &sourcePath, const QString &destinationPath);
+
 private:
     Ui::MainWindow *ui;
 
-    // Модели
-    QFileSystemModel *m_leftModel;
-    QFileSystemModel *m_rightModel;
+    FilePanel *m_leftPanel;
+    FilePanel *m_rightPanel;
+    FilePanel *m_activePanel;
 
     // Буфер обмена
     QStringList m_clipboardPaths;
     bool m_clipboardIsCut;
 
-    // История навигации
-    QStack<QString> m_leftBackHistory;
-    QStack<QString> m_leftForwardHistory;
-    QStack<QString> m_rightBackHistory;
-    QStack<QString> m_rightForwardHistory;
-
-    // Вспомогательные методы
     void initializeUI();
-    void setupUI();
-    void setupConnections();
     void setupIcons();
-    void loadDrives();
-    void updateDriveInfo(const QString &path, bool isLeft);
-    void updateInfoLabel(FileTreeView *treeView, QLabel *label);
-    void updateNavigationButtons();
-    FileTreeView* getActiveTreeView();
-    FileTreeView* getInactiveTreeView();
-    QString getOtherPanelPath();
-    QFileSystemModel* getActiveModel();
-    QFileSystemModel* getInactiveModel();
-    bool isLeftPanel(FileTreeView *treeView);
+    void setupConnections();
+    void connectPanelSignals(FilePanel *panel);
 
-    // Навигация
-    void navigatePanel(FileTreeView *treeView, QFileSystemModel *model,
-                       const QString &path, bool addToHistory = true);
-    void updatePathEdit(bool isLeft, const QString &path);
+    FilePanel *activePanel();
+    FilePanel *inactivePanel();
 
-    // Методы операций
+    // Запуск фоновых операций
     void startCopyOperation(const QStringList &sources, const QString &destination);
     void startMoveOperation(const QStringList &sources, const QString &destination);
     void startDeleteOperation(const QStringList &paths);
+    void runOperation(FileOperation *operation, const QString &title);
 
-    // Помощники UI
-    QString formatSize(qint64 bytes);
+    // Архивация через системный tar (Windows 10+)
+    bool isTarAvailable();
+    void runTarCommand(const QStringList &args, const QString &description);
+
+    // Подтверждение и запуск копирования/перемещения в выбранную папку
+    void transferToFolder(const QStringList &sources, bool move);
 };
 
 #endif // MAINWINDOW_H

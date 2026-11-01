@@ -20,6 +20,8 @@ public:
     explicit OperationProgressDialog(const QString &operationType, QWidget *parent = nullptr);
     ~OperationProgressDialog();
 
+    void reject() override;
+
 public slots:
     void setStatus(const QString &status);
     void setCurrentFile(const QString &fileName);
@@ -54,6 +56,7 @@ private:
     QPushButton *m_cancelButton;
 
     bool m_isPaused;
+    bool m_finished;
     QElapsedTimer m_timer;
     qint64 m_totalBytes;
     qint64 m_processedBytes;
